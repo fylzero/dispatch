@@ -13,9 +13,18 @@ import {
   isPresetFont,
 } from "../../fonts";
 import FontPreview from "../../components/FontPreview.vue";
+import ToastPositionPicker from "../../components/ToastPositionPicker.vue";
 import { isMac, isWindows } from "../../platform";
 import { DEFAULT_SETTINGS, settings, updateSettings } from "../../settings";
 import { THEME_OPTIONS } from "../../theme";
+import { showToast } from "../../toast";
+import type { ToastPosition } from "../../toastPosition";
+
+/* Shows a toast where the new spot is, so the choice can be seen right away. */
+function setToastPosition(position: ToastPosition) {
+  updateSettings({ toastPosition: position });
+  showToast("Toasts will show here.");
+}
 
 const zoomKeys = isMac ? "⌘+ and ⌘−" : "Ctrl+Plus and Ctrl+Minus";
 
@@ -113,7 +122,7 @@ const numberFrom = (event: Event) => Number((event.target as HTMLInputElement).v
       <div class="settings-header">
         <div>
           <div class="brand">Appearance</div>
-          <p class="muted tiny">Theme, font, how see-through the window is, how unfocused panes dim, and how pane names look.</p>
+          <p class="muted tiny">Theme, where toasts show, font, how see-through the window is, how unfocused panes dim, and how pane names look.</p>
         </div>
       </div>
 
@@ -135,6 +144,13 @@ const numberFrom = (event: Event) => Number((event.target as HTMLInputElement).v
               {{ option.label }}
             </button>
           </div>
+        </div>
+        <div class="settings-row">
+          <div class="settings-row-copy">
+            <h3>Toast position</h3>
+            <p class="muted tiny">Where messages like “Copied” pop up in the window.</p>
+          </div>
+          <ToastPositionPicker :model-value="settings.toastPosition" @update:model-value="setToastPosition" />
         </div>
       </section>
 

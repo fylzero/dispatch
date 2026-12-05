@@ -34,6 +34,9 @@ pub struct Settings {
     pub pane_label_style: String,
     /// Where the pane name sits along the top edge: "left", "center" or "right".
     pub pane_label_align: String,
+    /// Where toasts show in the window: "top-left", "middle-center",
+    /// "bottom-right" and so on, nine in all.
+    pub toast_position: String,
     /// Replace the zsh or bash prompt with chips for the Node version, folder,
     /// git branch, and changed files. Applies to new tabs.
     pub dispatch_prompt: bool,
@@ -94,6 +97,7 @@ impl Default for Settings {
             pane_dim: 0.4,
             pane_label_style: "notch".into(),
             pane_label_align: "left".into(),
+            toast_position: "bottom-left".into(),
             dispatch_prompt: true,
             type_below_prompt: true,
             suggestions: true,

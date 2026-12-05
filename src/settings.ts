@@ -4,6 +4,7 @@ import { clampFontSize, DEFAULT_FONT_SIZE } from "./fonts";
 import { isMac } from "./platform";
 import { sanitizeTheme, themePreference } from "./theme";
 import { showToast } from "./toast";
+import { DEFAULT_TOAST_POSITION } from "./toastPosition";
 import type { Settings } from "./types";
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -21,6 +22,7 @@ export const DEFAULT_SETTINGS: Settings = {
   paneDim: 0.4,
   paneLabelStyle: "notch",
   paneLabelAlign: "left",
+  toastPosition: DEFAULT_TOAST_POSITION,
   dispatchPrompt: true,
   typeBelowPrompt: true,
   suggestions: true,

@@ -4,6 +4,8 @@ export type CursorStyle = "block" | "bar" | "underline";
 export type PaneLabelStyle = "notch" | "bar" | "clear";
 export type PaneLabelAlign = "left" | "center" | "right";
 export type SuggestionAcceptKey = "right" | "tab" | "both";
+export type { ToastPosition } from "./toastPosition";
+import type { ToastPosition } from "./toastPosition";
 
 /** Mirrors `Settings` in src-tauri/src/settings.rs. */
 export interface Settings {
@@ -28,6 +30,8 @@ export interface Settings {
   paneLabelStyle: PaneLabelStyle;
   /** Where along the pane's top edge its name sits. */
   paneLabelAlign: PaneLabelAlign;
+  /** Where toasts show in the window: one of nine spots. */
+  toastPosition: ToastPosition;
   /** zsh and bash show Dispatch's prompt: Node version, folder, git branch, changed files. New tabs only. */
   dispatchPrompt: boolean;
   /** With the Dispatch prompt, commands are typed on the line below its chips instead of after them. New tabs only. */

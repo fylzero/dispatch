@@ -173,6 +173,7 @@ onUnmounted(() => {
         v-if="toastMessage"
         :message="toastMessage"
         :kind="toastKind"
+        :position="settings.toastPosition"
         @dismiss="dismissToast"
         @pause="pauseToast"
         @resume="resumeToast"
