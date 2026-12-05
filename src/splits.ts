@@ -115,15 +115,23 @@ export function firstPane(node: LayoutNode): string {
 }
 
 /**
- * Divides the pane `target` along `axis`, putting `added` after it. When the
+ * Divides the pane `target` along `axis`, putting `added` after it (or before
+ * it, with `before`). When the
  * pane already sits in a split along that axis, the new pane joins that split
  * and its panes share the space evenly; otherwise the pane becomes a new
  * two-way split. Returns the new root.
  */
-export function splitPane(root: LayoutNode, target: string, axis: Axis, added: PaneNode, newSplitId: string) {
+export function splitPane(
+  root: LayoutNode,
+  target: string,
+  axis: Axis,
+  added: PaneNode,
+  newSplitId: string,
+  before = false,
+) {
   const found = parentOf(root, target);
   if (found && found.parent.axis === axis) {
-    found.parent.children.splice(found.index + 1, 0, added);
+    found.parent.children.splice(found.index + (before ? 0 : 1), 0, added);
     found.parent.children.forEach((child) => (child.weight = 1));
     return root;
   }
@@ -133,7 +141,7 @@ export function splitPane(root: LayoutNode, target: string, axis: Axis, added: P
     id: newSplitId,
     axis,
     weight: pane.weight,
-    children: [{ ...pane, weight: 1 } as LayoutNode, added],
+    children: before ? [added, { ...pane, weight: 1 } as LayoutNode] : [{ ...pane, weight: 1 } as LayoutNode, added],
   };
   if (!found) return split;
   found.parent.children[found.index] = split;
@@ -144,6 +152,29 @@ export function splitPane(root: LayoutNode, target: string, axis: Axis, added: P
 export function siblingsAfterSplit(root: LayoutNode, target: string, axis: Axis) {
   const found = parentOf(root, target);
   return found && found.parent.axis === axis ? found.parent.children.length + 1 : 2;
+}
+
+/** The pane node `id`, wherever it sits in the tree. */
+function findPane(node: LayoutNode, id: string): PaneNode | null {
+  if (node.kind === "pane") return node.id === id ? node : null;
+  for (const child of node.children) {
+    const found = findPane(child, id);
+    if (found) return found;
+  }
+  return null;
+}
+
+/**
+ * Swaps where panes `a` and `b` sit: each takes the other's place and size,
+ * and the rest of the tab stays put. False when either isn't in the tree.
+ */
+export function swapPanes(root: LayoutNode, a: string, b: string) {
+  const first = findPane(root, a);
+  const second = findPane(root, b);
+  if (!first || !second || first === second) return false;
+  first.id = b;
+  second.id = a;
+  return true;
 }
 
 /**

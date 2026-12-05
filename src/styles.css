@@ -1630,6 +1630,84 @@ button.link-button:hover:not(:disabled) {
   pointer-events: none;
 }
 
+/* A pane's name can be dragged onto another pane to swap the two. */
+.split-root.split .pane-header:not(.renaming) {
+  cursor: grab;
+}
+
+.split-root.moving-pane,
+.split-root.moving-pane .pane-header:not(.renaming) {
+  cursor: grabbing;
+}
+
+/* While a name is dragged, xterm leaves the pointer alone and the pane it came from fades. */
+.split-root.moving-pane .terminal-pane {
+  pointer-events: none;
+}
+
+.split-pane {
+  transition: opacity 0.12s ease;
+}
+
+.split-pane.moving {
+  opacity: 0.5;
+}
+
+/*
+ * Where a dragged pane will land: a half of the pane for a side, all of it to
+ * swap. One zone for the tab, so it glides between spots and settles into each.
+ */
+.pane-drop-zone {
+  position: absolute;
+  z-index: 3;
+  border: 1.5px solid var(--accent);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 10%, transparent);
+  opacity: 0;
+  transform: scale(0.97);
+  pointer-events: none;
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease;
+}
+
+.pane-drop-zone.shown {
+  opacity: 1;
+  transform: none;
+}
+
+.pane-drop-zone.glides {
+  transition:
+    opacity 0.12s ease,
+    transform 0.12s ease,
+    left 0.16s cubic-bezier(0.2, 0.9, 0.3, 1),
+    top 0.16s cubic-bezier(0.2, 0.9, 0.3, 1),
+    width 0.16s cubic-bezier(0.2, 0.9, 0.3, 1),
+    height 0.16s cubic-bezier(0.2, 0.9, 0.3, 1);
+}
+
+/* The pane's name, following the pointer while it's dragged. */
+.pane-drag-ghost {
+  position: fixed;
+  z-index: 40;
+  top: 0;
+  left: 0;
+  max-width: 240px;
+  overflow: hidden;
+  padding: 3px 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
 /* Update prompt (shared with Shipyard). */
 
 .modal-layer {

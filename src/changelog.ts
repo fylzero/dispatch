@@ -9,6 +9,7 @@ export const CHANGELOG: ChangelogRelease[] = [
     version: "1.5.2",
     date: "December 4, 2026",
     notes: [
+      "Rearrange panes by dragging a pane's name onto another pane. Near an edge of that pane, the half on that side lights up and dropping puts your pane there, so panes side by side can become stacked and back again; in the middle, dropping swaps the two panes. The highlight glides from spot to spot as you drag, a chip with the pane's name follows the pointer, and every shell keeps running.",
       "After you right-click the folder or branch in the prompt and copy it, you can start typing straight away. Before, the terminal lost the cursor and you had to click back into it first.",
       "Selecting with the mouse at the prompt only highlights the command you've typed. Dragging over the prompt's chips, the blank line above them, or the empty space after your command no longer highlights them; a double click selects a word of the command and a triple click the whole command. A selection dragged down from the output above stops at the line before the prompt.",
       "Switching to Dispatch with Command-Tab brings its window to the front, instead of it sometimes landing behind other apps' windows. The toggle hotkey, the menu bar icon, and the Dock icon still bring Dispatch to the desktop you're on.",

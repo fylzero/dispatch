@@ -6,7 +6,7 @@ import { colorRgb } from "../colors";
 import { openContextMenu } from "../contextMenu";
 import { isMac } from "../platform";
 import { settings } from "../settings";
-import { type PlacedDivider, layout } from "../splits";
+import { type Direction, type PlacedDivider, layout } from "../splits";
 import {
   MIN_PANE_HEIGHT,
   MIN_PANE_WIDTH,
@@ -17,6 +17,7 @@ import {
   dropTargetPane,
   focusPane,
   focusTerminalPane,
+  movePaneInTab,
   paneColor,
   paneName,
   paneSelection,
@@ -25,6 +26,7 @@ import {
   setPaneColor,
   setTabSize,
   splitPaneById,
+  swapPanesInTab,
 } from "../tabs";
 
 const props = defineProps<{ tab: TerminalTab; visible: boolean }>();
@@ -95,6 +97,126 @@ function startResize(event: PointerEvent, divider: PlacedDivider) {
   window.addEventListener("pointerup", onUp);
   window.addEventListener("pointercancel", onUp);
   stopDrag = onUp;
+}
+
+/*
+ * Dragging a pane's name onto another pane moves it there. Near an edge of
+ * the pane under the pointer, that half lights up and dropping puts the pane
+ * on that side, splitting the other one (so side by side can become stacked
+ * and back); in the middle the whole pane lights up and dropping swaps the
+ * two. The drag starts once the pointer has moved a few pixels, so a click or
+ * double click (to rename) on the name still works.
+ *
+ * There is one zone for the whole tab, not one per pane, so it glides from
+ * spot to spot and snaps into each instead of blinking off and on. The pane
+ * under the pointer comes from the layout rather than the element there, so
+ * crossing a divider doesn't lose it. A chip with the pane's name follows the
+ * pointer.
+ */
+const PANE_DRAG_THRESHOLD = 5;
+/** How far in from a pane's edge (as a share of its size) still drops on that side. */
+const EDGE_ZONE = 0.3;
+type DropZone = Direction | "center";
+type PaneDrop = { id: string; zone: DropZone };
+const movingPane = ref<string | null>(null);
+const paneDrop = ref<PaneDrop | null>(null);
+/** Where the zone last was, so it fades out in place rather than jumping. */
+const shownDrop = ref<PaneDrop | null>(null);
+/** Off for the frame the zone first appears, so it doesn't fly in from its last spot. */
+const zoneGlides = ref(false);
+const ghost = ref({ x: 0, y: 0 });
+let panePress: { id: string; x: number; y: number } | null = null;
+
+function dropAt(x: number, y: number): PaneDrop | null {
+  const box = root.value?.getBoundingClientRect();
+  if (!box || !box.width || !box.height) return null;
+  const px = (x - box.left) / box.width;
+  const py = (y - box.top) / box.height;
+  const pane = placed.value.panes.find(
+    ({ rect }) => px >= rect.x && px < rect.x + rect.w && py >= rect.y && py < rect.y + rect.h,
+  );
+  if (!pane || pane.id === movingPane.value) return null;
+  const rx = (px - pane.rect.x) / pane.rect.w;
+  const ry = (py - pane.rect.y) / pane.rect.h;
+  const edges: [Direction, number][] = [
+    ["left", rx],
+    ["right", 1 - rx],
+    ["up", ry],
+    ["down", 1 - ry],
+  ];
+  const [side, distance] = edges.reduce((best, edge) => (edge[1] < best[1] ? edge : best));
+  return { id: pane.id, zone: distance <= EDGE_ZONE ? side : "center" };
+}
+
+function setDrop(drop: PaneDrop | null) {
+  const current = paneDrop.value;
+  if (drop?.id === current?.id && drop?.zone === current?.zone) return;
+  if (drop && !current) {
+    /* Appearing: jump straight to the spot, then glide from there on. */
+    zoneGlides.value = false;
+    shownDrop.value = drop;
+    requestAnimationFrame(() => requestAnimationFrame(() => (zoneGlides.value = !!paneDrop.value)));
+  } else if (drop) {
+    shownDrop.value = drop;
+  }
+  paneDrop.value = drop;
+}
+
+const ZONE_GAP = 4;
+
+const dropZoneStyle = computed(() => {
+  const drop = shownDrop.value;
+  const rect = drop && placed.value.panes.find((pane) => pane.id === drop.id)?.rect;
+  if (!drop || !rect) return { display: "none" };
+  let { x, y, w, h } = rect;
+  if (drop.zone === "left" || drop.zone === "right") w /= 2;
+  if (drop.zone === "right") x += w;
+  if (drop.zone === "up" || drop.zone === "down") h /= 2;
+  if (drop.zone === "down") y += h;
+  return {
+    left: `calc(${pct(x)} + ${ZONE_GAP}px)`,
+    top: `calc(${pct(y)} + ${ZONE_GAP}px)`,
+    width: `calc(${pct(w)} - ${ZONE_GAP * 2}px)`,
+    height: `calc(${pct(h)} - ${ZONE_GAP * 2}px)`,
+  };
+});
+
+function startPaneMove(event: PointerEvent, paneId: string) {
+  if (event.button !== 0 || !split.value || renamingPane.value === paneId) return;
+  panePress = { id: paneId, x: event.clientX, y: event.clientY };
+  shownDrop.value = null;
+  window.addEventListener("pointermove", onPaneMove);
+  window.addEventListener("pointerup", endPaneMove);
+  window.addEventListener("pointercancel", cancelPaneMove);
+}
+
+function onPaneMove(event: PointerEvent) {
+  if (!panePress) return;
+  if (!movingPane.value) {
+    if (Math.hypot(event.clientX - panePress.x, event.clientY - panePress.y) < PANE_DRAG_THRESHOLD) return;
+    movingPane.value = panePress.id;
+  }
+  ghost.value = { x: event.clientX, y: event.clientY };
+  setDrop(dropAt(event.clientX, event.clientY));
+}
+
+function endPaneMove(event: PointerEvent) {
+  const dragged = movingPane.value;
+  const drop = dragged ? dropAt(event.clientX, event.clientY) : null;
+  cancelPaneMove();
+  if (!dragged || !drop) return;
+  if (drop.zone === "center") swapPanesInTab(props.tab.id, dragged, drop.id);
+  else movePaneInTab(props.tab.id, dragged, drop.id, drop.zone);
+}
+
+function cancelPaneMove() {
+  panePress = null;
+  movingPane.value = null;
+  paneDrop.value = null;
+  zoneGlides.value = false;
+  window.removeEventListener("pointermove", onPaneMove);
+  window.removeEventListener("pointerup", endPaneMove);
+  window.removeEventListener("pointercancel", cancelPaneMove);
 }
 
 const SPLIT_RIGHT_HINT = isMac ? "⌘D" : "Ctrl+Shift+D";
@@ -190,12 +312,13 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopDrag?.();
+  cancelPaneMove();
   observer?.disconnect();
 });
 </script>
 
 <template>
-  <div ref="root" class="split-root" :class="{ split, [`resizing-${resizing}`]: resizing }">
+  <div ref="root" class="split-root" :class="{ split, [`resizing-${resizing}`]: resizing, 'moving-pane': movingPane }">
     <div
       v-for="pane in panes"
       :key="pane.id"
@@ -204,6 +327,7 @@ onBeforeUnmount(() => {
         focused: tab.activePane === pane.id,
         'drop-target': dropTargetPane === pane.id,
         tinted: paneColor(pane.id),
+        moving: movingPane === pane.id,
       }"
       :data-pane-id="pane.id"
       :style="[paneStyle(pane.rect), paneTint(pane.id)]"
@@ -215,6 +339,7 @@ onBeforeUnmount(() => {
         v-if="paneName(pane.id) || renamingPane === pane.id"
         class="pane-header"
         :class="[`label-${settings.paneLabelStyle}`, `align-${settings.paneLabelAlign}`, { renaming: renamingPane === pane.id }]"
+        @pointerdown="startPaneMove($event, pane.id)"
         @dblclick="startRename(pane.id)"
       >
         <div class="pane-label">
@@ -247,5 +372,20 @@ onBeforeUnmount(() => {
       :aria-orientation="divider.axis === 'x' ? 'vertical' : 'horizontal'"
       @pointerdown="startResize($event, divider)"
     />
+    <div
+      v-if="movingPane"
+      class="pane-drop-zone"
+      :class="{ shown: paneDrop, glides: zoneGlides }"
+      :style="dropZoneStyle"
+      aria-hidden="true"
+    />
+    <div
+      v-if="movingPane"
+      class="pane-drag-ghost"
+      :style="{ transform: `translate(${ghost.x + 12}px, ${ghost.y + 12}px)` }"
+      aria-hidden="true"
+    >
+      <NameLabel :text="paneName(movingPane)" />
+    </div>
   </div>
 </template>

@@ -12,6 +12,7 @@ import {
   removePane,
   siblingsAfterSplit,
   splitPane,
+  swapPanes,
 } from "./splits";
 import * as api from "./api";
 import { LABEL_COLORS } from "./colors";
@@ -451,6 +452,44 @@ export function closePane(paneId: string) {
     tab.activePane = focus;
     if (activeId.value === tab.id) void nextTick(() => handles.get(focus)?.focus());
   }
+}
+
+/** Swaps two panes of a tab, as when one's name is dragged onto the other. The dragged pane keeps focus. */
+export function swapPanesInTab(tabId: string, dragged: string, target: string) {
+  const tab = terminals.value.find((item) => item.id === tabId);
+  if (!tab || !swapPanes(tab.root, dragged, target)) return;
+  tab.activePane = dragged;
+  void nextTick(() => handles.get(dragged)?.focus());
+}
+
+/**
+ * Moves pane `dragged` to one side of pane `target`, as when its name is
+ * dropped on that edge of it: it leaves its place (the panes around it close
+ * the gap) and splits `target`, so a pane beside another can go below it and
+ * the other way round. Its shell keeps running. Nothing changes when the
+ * split would go past the limits or leave a pane too small.
+ */
+export function movePaneInTab(tabId: string, dragged: string, target: string, side: Direction) {
+  const tab = terminals.value.find((item) => item.id === tabId);
+  if (!tab || dragged === target) return;
+  const axis: Axis = side === "left" || side === "right" ? "x" : "y";
+  const copy: LayoutNode = JSON.parse(JSON.stringify(toRaw(tab.root)));
+  const { root: rest } = removePane(copy, dragged);
+  if (!rest) return;
+  const limit = axis === "x" ? MAX_SIDE_BY_SIDE : MAX_STACKED;
+  if (siblingsAfterSplit(rest, target, axis) > limit) {
+    showToast(`Up to ${limit} panes can sit ${axis === "x" ? "side by side" : "stacked"} in one split.`, "error");
+    return;
+  }
+  const before = side === "left" || side === "up";
+  const trial = splitPane(rest, target, axis, { kind: "pane", id: dragged, weight: 1 }, newId("split"), before);
+  if (!fits(tab.id, trial)) {
+    showToast("There isn't room to put the pane there. Make the window or pane bigger first.", "error");
+    return;
+  }
+  tab.root = trial;
+  tab.activePane = dragged;
+  void nextTick(() => handles.get(dragged)?.focus());
 }
 
 /** Moves focus to the pane next to the focused one (⌘⌥ + arrow). */
