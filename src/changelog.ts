@@ -6,7 +6,7 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    version: "1.5.2",
+    version: "1.6.0",
     date: "December 4, 2026",
     notes: [
       "Rearrange panes by dragging a pane's name onto another pane. Near an edge of that pane, the half on that side lights up and dropping puts your pane there, so panes side by side can become stacked and back again; in the middle, dropping swaps the two panes. The highlight glides from spot to spot as you drag, a chip with the pane's name follows the pointer, and every shell keeps running.",
