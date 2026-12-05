@@ -6,6 +6,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.5.4",
+    date: "December 4, 2026",
+    notes: [
+      "Switching to Dispatch with Command-Tab brings its window to the front, instead of it sometimes landing behind other apps' windows. The toggle hotkey, the menu bar icon, and the Dock icon still bring Dispatch to the desktop you're on.",
+    ],
+  },
+  {
     version: "1.5.3",
     date: "December 4, 2026",
     notes: [

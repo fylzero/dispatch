@@ -85,13 +85,18 @@ pub fn show(app: &AppHandle) {
     #[cfg(target_os = "macos")]
     let _ = app.show();
     let front = current(app);
+    /* Brought up from the hotkey, the menu bar or the Dock, the windows come to the Space the user is on. */
     for window in &windows {
+        follow_active_space(window, true);
         let _ = window.show();
     }
     if let Some(window) = front {
         let _ = window.unminimize();
         let _ = window.show();
         let _ = window.set_focus();
+    }
+    for window in &windows {
+        follow_active_space(window, false);
     }
 }
 
@@ -121,8 +126,6 @@ pub fn toggle(app: &AppHandle) {
 /// What every window needs once it exists, "main" included.
 pub fn prepare(window: &WebviewWindow) {
     crate::corners::round(window);
-    /* The hotkey opens the window on the Space the user is on, not the one it was left on. */
-    follow_active_space(window);
 }
 
 /// A new window with one fresh tab, the size of the current window and a
@@ -177,25 +180,43 @@ pub async fn close_window(window: WebviewWindow) -> bool {
     false
 }
 
+/// Whether showing `window` moves it to the Space the user is on rather than
+/// switching to the Space it was left on.
+///
+/// Only `show` turns this on, around bringing the windows up, and it goes off
+/// again right after. Left on, it also applies when Command-Tab (or a click in
+/// the Dock's app switcher) activates Dispatch, and macOS then pulls the window
+/// over without ordering it in front, so it lands behind other apps' windows.
 #[cfg(target_os = "macos")]
-fn follow_active_space(window: &WebviewWindow) {
+fn follow_active_space(window: &WebviewWindow, on: bool) {
     use objc2::msg_send;
     use objc2::runtime::AnyObject;
 
     /// NSWindowCollectionBehaviorMoveToActiveSpace
     const MOVE_TO_ACTIVE_SPACE: usize = 1 << 1;
-    let Ok(ns_window) = window.ns_window() else {
-        return;
-    };
-    let ns_window = ns_window as *mut AnyObject;
-    if ns_window.is_null() {
-        return;
-    }
-    unsafe {
-        let behavior: usize = msg_send![ns_window, collectionBehavior];
-        let _: () = msg_send![ns_window, setCollectionBehavior: behavior | MOVE_TO_ACTIVE_SPACE];
-    }
+    let target = window.clone();
+    /* Queued on the main thread in order with show and set_focus. */
+    let _ = window.run_on_main_thread(move || {
+        let Ok(ns_window) = target.ns_window() else {
+            return;
+        };
+        let ns_window = ns_window as *mut AnyObject;
+        if ns_window.is_null() {
+            return;
+        }
+        // SAFETY: ns_window is the live NSWindow behind this Tauri window, and
+        // AppKit is only touched here on the main thread.
+        unsafe {
+            let behavior: usize = msg_send![ns_window, collectionBehavior];
+            let behavior = if on {
+                behavior | MOVE_TO_ACTIVE_SPACE
+            } else {
+                behavior & !MOVE_TO_ACTIVE_SPACE
+            };
+            let _: () = msg_send![ns_window, setCollectionBehavior: behavior];
+        }
+    });
 }
 
 #[cfg(not(target_os = "macos"))]
-fn follow_active_space(_window: &WebviewWindow) {}
+fn follow_active_space(_window: &WebviewWindow, _on: bool) {}
