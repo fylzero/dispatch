@@ -397,6 +397,156 @@ function selectionOnInput(): InputSelection | null {
   return from < to ? { kind: "range", line, anchor: from, focus: to } : null;
 }
 
+/*
+ * The prompt waiting for input (its blank line, the chips, and the empty cells
+ * past the command) isn't text to select: a mouse selection there only ever
+ * covers the command typed so far, while it's being dragged too.
+ *
+ * A press on the prompt is the pane's to handle, not xterm's: dragging selects
+ * from where it started to the pointer, both kept inside the command; a double
+ * click selects the word under it and a triple click the whole command. A
+ * plain click still moves the cursor (onClickMoveCursor).
+ *
+ * A drag xterm starts in the output above is held at the line before the
+ * prompt: while the pointer is on the prompt, xterm gets the mouse at the end
+ * of that line instead, so the selection never reaches the prompt.
+ */
+let outputDrag = false;
+let clamping = false;
+let promptDrag: { line: LineSpan; anchor: number } | null = null;
+
+/** The screen's geometry, for going between the pointer and cells. */
+function screenCells() {
+  const screen = term?.element?.querySelector<HTMLElement>(".xterm-screen");
+  if (!term || !screen) return;
+  const rect = screen.getBoundingClientRect();
+  return { rect, width: rect.width / term.cols, height: rect.height / term.rows, top: term.buffer.active.viewportY };
+}
+
+/** The buffer row under the pointer and the cell boundary nearest it (0 to cols). */
+function pointerCell(event: MouseEvent) {
+  const cells = screenCells();
+  if (!term || !cells) return;
+  const { rect, width, height, top } = cells;
+  const col = Math.min(term.cols, Math.max(0, Math.round((event.clientX - rect.left) / width)));
+  const row = top + Math.min(term.rows - 1, Math.max(0, Math.floor((event.clientY - rect.top) / height)));
+  return { col, row };
+}
+
+/** The first row of the prompt waiting for input: the blank line it prints before the chips, when there is one. */
+function promptTop(inputY: number) {
+  const promptY = blocks[blocks.length - 1]?.marker.line ?? -1;
+  if (promptY < 0 || promptY > inputY) return inputY;
+  return lineIsBlank(promptY - 1) ? promptY - 1 : promptY;
+}
+
+/** The command typed so far as a line, positions counted from the start of its first row. */
+function inputLine(): LineSpan | undefined {
+  const input = typedInput();
+  if (!input) return;
+  return { y: input.startY, x: input.startX, end: input.startX + Math.max(input.length, 0) };
+}
+
+/** The pointer's position on `line`, kept inside the command. */
+function pointerPos(line: LineSpan, event: MouseEvent) {
+  const at = pointerCell(event);
+  if (!term || !at) return line.x;
+  return Math.min(line.end, Math.max(line.x, (at.row - line.y) * term.cols + at.col));
+}
+
+function selectOnLine(line: LineSpan, from: number, to: number) {
+  if (!term) return;
+  const start = Math.min(from, to);
+  const length = Math.abs(to - from);
+  if (length > 0) term.select(start % term.cols, line.y + Math.floor(start / term.cols), length);
+  else term.clearSelection();
+}
+
+/** The word (or the single other character) in the cell under the pointer, if it's in the command. */
+function selectWordAt(line: LineSpan, event: MouseEvent) {
+  const at = pointerCell(event);
+  const cells = screenCells();
+  if (!term || !at || !cells) return term?.clearSelection();
+  /* The cell itself, not the nearest boundary. */
+  const col = Math.min(term.cols - 1, Math.floor((event.clientX - cells.rect.left) / cells.width));
+  const pos = (at.row - line.y) * term.cols + col;
+  if (pos < line.x || pos >= line.end || charAt(line, pos) === " " || charAt(line, pos) === "") {
+    term.clearSelection();
+    return;
+  }
+  if (!wordAt(line, pos)) {
+    selectOnLine(line, pos, pos + 1);
+    return;
+  }
+  let from = pos;
+  while (from > line.x && wordBefore(line, from)) from--;
+  selectOnLine(line, from, nextWord(line, pos));
+}
+
+function onLeftMouseDown(event: MouseEvent) {
+  outputDrag = false;
+  if (event.button !== 0 || event.altKey || event.metaKey || event.ctrlKey || !atInput()) return;
+  const line = inputLine();
+  const at = pointerCell(event);
+  if (!term || !line || !at) return;
+  if (at.row < promptTop(line.y)) {
+    outputDrag = true;
+    return;
+  }
+  event.preventDefault();
+  event.stopPropagation();
+  term.focus();
+  if (event.detail === 2) return selectWordAt(line, event);
+  if (event.detail >= 3) {
+    if (!selectInput()) selectOnLine(line, line.x, line.end);
+    return;
+  }
+  let anchor = pointerPos(line, event);
+  if (event.shiftKey) {
+    const range = term.getSelectionPosition();
+    const start = range ? (range.start.y - line.y) * term.cols + range.start.x : -1;
+    anchor = start >= line.x && start <= line.end ? start : (cursorLine()?.cursor ?? line.x);
+    selectOnLine(line, anchor, pointerPos(line, event));
+  } else {
+    term.clearSelection();
+  }
+  promptDrag = { line, anchor };
+}
+
+function onWindowMouseMove(event: MouseEvent) {
+  if (promptDrag) {
+    if (!(event.buttons & 1)) return;
+    selectOnLine(promptDrag.line, promptDrag.anchor, pointerPos(promptDrag.line, event));
+    return;
+  }
+  if (!outputDrag || clamping || !(event.buttons & 1)) return;
+  const line = inputLine();
+  const at = pointerCell(event);
+  const cells = screenCells();
+  if (!line || !at || !cells || at.row < promptTop(line.y)) return;
+  /* Hand xterm the end of the line above the prompt instead. */
+  event.stopPropagation();
+  const row = Math.max(0, promptTop(line.y) - 1 - cells.top);
+  clamping = true;
+  document.dispatchEvent(
+    new MouseEvent("mousemove", {
+      bubbles: true,
+      cancelable: true,
+      clientX: cells.rect.right + cells.width,
+      clientY: cells.rect.top + (row + 0.5) * cells.height,
+      buttons: event.buttons,
+      shiftKey: event.shiftKey,
+    }),
+  );
+  clamping = false;
+}
+
+function onWindowMouseUp(event: MouseEvent) {
+  if (event.button !== 0) return;
+  outputDrag = false;
+  promptDrag = null;
+}
+
 /* Like a text field, the cursor hides while text at the prompt is selected. */
 let cursorHidden = false;
 
@@ -1192,6 +1342,9 @@ onMounted(async () => {
   node.addEventListener("mousedown", onRightMouseDown, true);
   node.addEventListener("contextmenu", onContextMenu, true);
   node.addEventListener("mouseup", onClickMoveCursor);
+  node.addEventListener("mousedown", onLeftMouseDown, true);
+  window.addEventListener("mousemove", onWindowMouseMove, true);
+  window.addEventListener("mouseup", onWindowMouseUp, true);
   /* Capture, so the selection is deleted before xterm sends the pasted text. */
   node.addEventListener("cut", onCut, true);
   node.addEventListener("paste", onPaste, true);
@@ -1211,6 +1364,9 @@ onUnmounted(() => {
   host.value?.removeEventListener("mousedown", onRightMouseDown, true);
   host.value?.removeEventListener("contextmenu", onContextMenu, true);
   host.value?.removeEventListener("mouseup", onClickMoveCursor);
+  host.value?.removeEventListener("mousedown", onLeftMouseDown, true);
+  window.removeEventListener("mousemove", onWindowMouseMove, true);
+  window.removeEventListener("mouseup", onWindowMouseUp, true);
   host.value?.removeEventListener("cut", onCut, true);
   host.value?.removeEventListener("paste", onPaste, true);
   if (sessionId) void api.closeTerminal(sessionId).catch(() => undefined);

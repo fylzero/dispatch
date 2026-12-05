@@ -6,6 +6,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.5.3",
+    date: "December 4, 2026",
+    notes: [
+      "Selecting with the mouse at the prompt only highlights the command you've typed. Dragging over the prompt's chips, the blank line above them, or the empty space after your command no longer highlights them; a double click selects a word of the command and a triple click the whole command. A selection dragged down from the output above stops at the line before the prompt.",
+    ],
+  },
+  {
     version: "1.5.2",
     date: "December 4, 2026",
     notes: [
