@@ -141,11 +141,16 @@ async function onContextMenu(event: MouseEvent) {
       {
         id: "copy",
         text: chip.kind === "cwd" ? "Copy Path" : "Copy Branch Name",
-        action: () => void navigator.clipboard.writeText(value).catch(() => undefined),
+        action: () => {
+          void navigator.clipboard.writeText(value).catch(() => undefined);
+          term?.focus();
+        },
       },
     ],
   });
-  await menu.popup();
+  /* The native menu takes the keyboard; give it back to the terminal so typing works right away. */
+  await menu.popup().catch(() => undefined);
+  term?.focus();
 }
 
 function addChip(kind: string, marker: IMarker, x: number, width: number) {

@@ -6,6 +6,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.5.2",
+    date: "December 4, 2026",
+    notes: [
+      "After you right-click the folder or branch in the prompt and copy it, you can start typing straight away. Before, the terminal lost the cursor and you had to click back into it first.",
+    ],
+  },
+  {
     version: "1.5.1",
     date: "November 28, 2026",
     notes: [
