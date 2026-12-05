@@ -126,7 +126,7 @@ function chooseLayout(name: string) {
 
   <Modal v-if="dialogOpen" :title="editing ? 'Edit layout' : 'Save layout'" @close="closeDialog">
     <p v-if="!editing" class="muted tiny">
-      Saves this window's tabs and panes, with their names, colors and sizes. Pick it from the
+      Saves this window's tabs, tab groups and panes, with their names, colors and sizes. Pick it from the
       <span aria-label="layouts">⋮</span> menu to open it again.
     </p>
     <form class="layout-save-form" @submit.prevent="submit">

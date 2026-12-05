@@ -49,6 +49,21 @@ export interface AppTab {
   color?: string;
   /** True when the title is a name someone typed (the tab's or its pane's), not the shell's title. */
   named?: boolean;
+  /** The id of the tab group it's in, if any. */
+  group?: string;
+}
+
+/**
+ * A tab group: neighbouring terminal tabs folded under one named chip in the
+ * tab bar, which shows or hides them. A group's tabs always sit together.
+ */
+export interface TabGroup {
+  id: string;
+  /** May be blank: the chip then shows only its color. */
+  name: string;
+  /** A color id from LABEL_COLORS. */
+  color: string;
+  collapsed: boolean;
 }
 
 /** A terminal tab: a tree of split panes and the one that has focus. */
@@ -60,6 +75,8 @@ export interface TerminalTab {
   name?: string;
   /** A color id from LABEL_COLORS. */
   color?: string;
+  /** The id of the TabGroup it's in, if any. */
+  group?: string;
 }
 
 /** What the menu can ask of a terminal pane. */
@@ -81,6 +98,7 @@ const paneTitles = ref<Record<string, string>>({});
 const paneNames = ref<Record<string, string>>({});
 /** Color ids given to panes from their right-click menu. */
 const paneColors = ref<Record<string, string>>({});
+export const tabGroups = ref<TabGroup[]>([]);
 /** The tab or pane whose name is being edited in place. */
 export const renamingTab = ref<string | null>(null);
 export const renamingPane = ref<string | null>(null);
@@ -114,6 +132,7 @@ export const tabs = computed<AppTab[]>(() => [
     kind: "terminal" as const,
     color: tab.color,
     named: Boolean(tab.name || paneNames.value[tab.activePane]),
+    group: tab.group,
   })),
   ...(settingsTabOpen.value ? [{ id: SETTINGS_TAB_ID, title: "Settings", kind: "settings" as const }] : []),
   ...(changelogTabOpen.value ? [{ id: CHANGELOG_TAB_ID, title: "Change Log", kind: "changelog" as const }] : []),
@@ -180,6 +199,9 @@ export function activeTerminal() {
 }
 
 export function activate(id: string) {
+  /* A tab picked while its group is collapsed (a shortcut, the menu) opens the group. */
+  const group = groupOf(terminals.value.find((item) => item.id === id)?.group);
+  if (group?.collapsed) group.collapsed = false;
   activeId.value = id;
   const tab = terminals.value.find((item) => item.id === id);
   if (tab) void nextTick(() => handles.get(tab.activePane)?.focus());
@@ -221,6 +243,36 @@ function buildNode(template: LayoutTemplateNode | undefined): LayoutNode {
   if (isName(name)) paneNames.value = { ...paneNames.value, [id]: name.trim() };
   if (isColor(color)) paneColors.value = { ...paneColors.value, [id]: color };
   return { kind: "pane", id, weight };
+}
+
+/**
+ * Rebuilds the groups of a layout's tabs: each run of neighbouring tabs saved
+ * with the same group becomes one new group.
+ */
+function buildGroups(templates: LayoutTemplateTab[], opened: TerminalTab[]) {
+  const made: TabGroup[] = [];
+  let previous: { key: string; id: string } | null = null;
+  templates.forEach((template, index) => {
+    const saved = template.group;
+    if (!saved || typeof saved !== "object" || typeof saved.name !== "string") {
+      previous = null;
+      return;
+    }
+    const color = isColor(saved.color) ? saved.color : undefined;
+    const key = `${saved.name.trim()}\u0000${color ?? ""}`;
+    if (previous?.key !== key) {
+      const group: TabGroup = {
+        id: newId("group"),
+        name: saved.name.trim(),
+        color: color ?? LABEL_COLORS[(tabGroups.value.length + made.length) % LABEL_COLORS.length].id,
+        collapsed: saved.collapsed === true,
+      };
+      made.push(group);
+      previous = { key, id: group.id };
+    }
+    opened[index].group = previous.id;
+  });
+  return made;
 }
 
 function buildTab(template?: LayoutTemplateTab): TerminalTab {
@@ -267,13 +319,23 @@ export function openStartTabs(launch: boolean) {
 export function openLayoutTabs(templates: LayoutTemplateTab[], replace: boolean) {
   if (!templates.length) return;
   const opened = templates.map(buildTab);
+  const groups = buildGroups(templates, opened);
   if (replace) {
     forgetPanes(terminals.value.flatMap((tab) => layout(tab.root).panes.map((pane) => pane.id)));
     renamingTab.value = null;
     renamingPane.value = null;
   }
+  tabGroups.value = [...(replace ? [] : tabGroups.value), ...groups];
   terminals.value = [...(replace ? [] : terminals.value), ...opened];
-  activate(opened[0].id);
+  pruneGroups();
+  /* The first tab that isn't tucked away in a collapsed group. */
+  const first = opened.find((tab) => !groupOf(tab.group)?.collapsed);
+  if (first) activate(first.id);
+  else {
+    activeId.value = opened[0].id;
+    const group = groupOf(opened[0].group);
+    if (group) group.collapsed = false;
+  }
 }
 
 /** A folder with the home folder written as `~`, so a layout still fits after moving to another account. */
@@ -307,11 +369,15 @@ export async function captureLayoutTabs(): Promise<LayoutTemplateTab[]> {
     .then((dir) => dir.replace(/\/+$/, ""))
     .catch(() => "");
   return Promise.all(
-    terminals.value.map(async (tab) => ({
-      ...(tab.name ? { name: tab.name } : {}),
-      ...(tab.color ? { color: tab.color } : {}),
-      root: await templateOf(toRaw(tab.root), home),
-    })),
+    terminals.value.map(async (tab) => {
+      const group = groupOf(tab.group);
+      return {
+        ...(tab.name ? { name: tab.name } : {}),
+        ...(tab.color ? { color: tab.color } : {}),
+        ...(group ? { group: { name: group.name, color: group.color, ...(group.collapsed ? { collapsed: true } : {}) } } : {}),
+        root: await templateOf(toRaw(tab.root), home),
+      };
+    }),
   );
 }
 
@@ -520,23 +586,146 @@ export function moveTab(id: string, targetId: string) {
   const next = [...terminals.value];
   const [tab] = next.splice(from, 1);
   next.splice(to, 0, tab);
+  /*
+   * Dropped between two tabs of one group, the tab joins it. Next to its own
+   * group it stays in it; anywhere else it leaves, so a group's tabs stay together.
+   */
+  const before = next[to - 1]?.group;
+  const after = next[to + 1]?.group;
+  if (before && before === after) tab.group = before;
+  else if (tab.group && tab.group !== before && tab.group !== after) tab.group = undefined;
   terminals.value = next;
+  pruneGroups();
 }
 
 export function isReorderable(id: string) {
   return terminals.value.some((tab) => tab.id === id);
 }
 
+function groupOf(id: string | undefined) {
+  return id ? tabGroups.value.find((group) => group.id === id) : undefined;
+}
+
+/** The tabs shown in the tab bar: all but those in collapsed groups. */
+export const visibleTabs = computed(() => tabs.value.filter((tab) => !groupOf(tab.group)?.collapsed));
+
+/** Drops groups that no longer have any tabs. */
+function pruneGroups() {
+  const used = new Set(terminals.value.map((tab) => tab.group).filter(Boolean));
+  if (tabGroups.value.some((group) => !used.has(group.id))) {
+    tabGroups.value = tabGroups.value.filter((group) => used.has(group.id));
+  }
+}
+
+/** A color for a new group: the first one no group uses yet, else the next in turn. */
+export function nextGroupColor() {
+  const used = new Set(tabGroups.value.map((group) => group.color));
+  const free = LABEL_COLORS.find((color) => !used.has(color.id));
+  return (free ?? LABEL_COLORS[tabGroups.value.length % LABEL_COLORS.length]).id;
+}
+
+/**
+ * Folds terminal tabs into a new group with this name and color, gathered
+ * where the first of them is, in their current order. Tabs taken from other
+ * groups leave them. Returns the new group's id.
+ */
+export function groupTabs(ids: string[], name: string, color: string) {
+  const chosen = terminals.value.filter((tab) => ids.includes(tab.id));
+  if (!chosen.length) return null;
+  const group: TabGroup = { id: newId("group"), name: name.trim(), color, collapsed: false };
+  tabGroups.value = [...tabGroups.value, group];
+  const at = terminals.value.indexOf(chosen[0]);
+  const rest = terminals.value.filter((tab) => !chosen.includes(tab));
+  const insertAt = rest.filter((tab) => terminals.value.indexOf(tab) < at).length;
+  for (const tab of chosen) tab.group = group.id;
+  /* Not inside another group's run of tabs: past its end, so that group stays together. */
+  let index = insertAt;
+  const split = rest[index - 1]?.group;
+  while (split && rest[index]?.group === split) index++;
+  rest.splice(index, 0, ...chosen);
+  terminals.value = rest;
+  pruneGroups();
+  return group.id;
+}
+
+export function renameGroup(id: string, name: string) {
+  const group = groupOf(id);
+  if (group) group.name = name.trim();
+}
+
+export function setGroupColor(id: string, color: string | undefined) {
+  const group = groupOf(id);
+  if (group && color) group.color = color;
+}
+
+/**
+ * Shows or hides a group's tabs. Collapsing the group of the tab that's
+ * showing moves to the nearest tab outside it, or opens a new tab when there
+ * is none.
+ */
+export function toggleGroup(id: string) {
+  const group = groupOf(id);
+  if (!group) return;
+  if (group.collapsed) {
+    group.collapsed = false;
+    return;
+  }
+  const list = tabs.value;
+  const activeIndex = list.findIndex((tab) => tab.id === activeId.value);
+  const showing = list[activeIndex];
+  group.collapsed = true;
+  if (showing?.group !== id) return;
+  const outside = (tab: AppTab) => !groupOf(tab.group)?.collapsed;
+  const after = list.slice(activeIndex + 1).find(outside);
+  const before = [...list.slice(0, activeIndex)].reverse().find(outside);
+  const next = after ?? before;
+  if (next) activate(next.id);
+  else newTerminal();
+}
+
+/** Removes a group, leaving its tabs as ordinary tabs where they are. */
+export function ungroup(id: string) {
+  for (const tab of terminals.value) if (tab.group === id) tab.group = undefined;
+  tabGroups.value = tabGroups.value.filter((group) => group.id !== id);
+}
+
+/** Closes a group and every tab in it, with their shells. */
+export function closeGroup(id: string) {
+  const ids = terminals.value.filter((tab) => tab.group === id).map((tab) => tab.id);
+  tabGroups.value = tabGroups.value.filter((group) => group.id !== id);
+  closeTabs(ids);
+}
+
+/** Takes one tab out of its group; it moves just past the group so the rest stay together. */
+export function removeFromGroup(tabId: string) {
+  const tab = terminalTab(tabId);
+  if (!tab?.group) return;
+  const group = tab.group;
+  const rest = terminals.value.filter((item) => item !== tab);
+  let last = -1;
+  rest.forEach((item, index) => {
+    if (item.group === group) last = index;
+  });
+  tab.group = undefined;
+  rest.splice(last + 1, 0, tab);
+  terminals.value = rest;
+  pruneGroups();
+}
+
+export function groupById(id: string) {
+  return groupOf(id);
+}
+
 /** Steps through the tabs as they are shown, wrapping at either end. */
 export function cycleTab(step: 1 | -1) {
-  const list = tabs.value;
+  const list = visibleTabs.value;
   if (list.length < 2) return;
   const index = list.findIndex((tab) => tab.id === activeId.value);
   activate(list[(index + step + list.length) % list.length].id);
 }
 
 export function activateIndex(index: number) {
-  const list = tabs.value;
+  const list = visibleTabs.value;
   const tab = index === -1 ? list[list.length - 1] : list[index];
   if (tab) activate(tab.id);
 }
@@ -557,6 +746,7 @@ export function closeTab(id: string) {
     const closing = terminalTab(id);
     if (closing) forgetPanes(layout(closing.root).panes.map((pane) => pane.id));
     terminals.value = terminals.value.filter((tab) => tab.id !== id);
+    pruneGroups();
   }
   if (renamingTab.value === id) renamingTab.value = null;
 
@@ -569,9 +759,20 @@ export function closeTab(id: string) {
     return;
   }
   if (activeId.value === id) {
-    const neighbor = remaining[index] ?? remaining[index - 1];
+    /* The nearest tab that's showing, rather than one inside a collapsed group. */
+    const shown = (tab: AppTab) => !groupOf(tab.group)?.collapsed;
+    const neighbor =
+      remaining.slice(index).find(shown) ??
+      [...remaining.slice(0, index)].reverse().find(shown) ??
+      remaining[index] ??
+      remaining[index - 1];
     activate(neighbor.id);
   }
+}
+
+/** Closes several tabs, as for a group or a selection. */
+export function closeTabs(ids: string[]) {
+  for (const id of ids) closeTab(id);
 }
 
 /** ⌘W: the focused pane if the tab is split, otherwise the whole tab. */

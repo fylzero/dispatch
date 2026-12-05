@@ -1,7 +1,7 @@
 /**
- * Saved layouts: named sets of terminal tabs, with their split panes, the
- * names and colors of both, how big each pane is, and the folder each pane's
- * shell was in. They live in settings.json, so every window shares them (and
+ * Saved layouts: named sets of terminal tabs, with their tab groups (name,
+ * color, collapsed), their split panes, the names and colors of both, how big
+ * each pane is, and the folder each pane's shell was in. They live in settings.json, so every window shares them (and
  * they go along with the JSON tab's Export), and one can be set to open at
  * launch, in the first window Dispatch opens.
  */

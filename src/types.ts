@@ -82,10 +82,18 @@ export interface LayoutTemplateSplit {
 
 export type LayoutTemplateNode = LayoutTemplatePane | LayoutTemplateSplit;
 
+/** The tab group a saved tab was in. Neighbouring tabs with the same group make one group again. */
+export interface LayoutTemplateGroup {
+  name: string;
+  color?: string;
+  collapsed?: boolean;
+}
+
 /** One tab in a saved layout. */
 export interface LayoutTemplateTab {
   name?: string;
   color?: string;
+  group?: LayoutTemplateGroup;
   root: LayoutTemplateNode;
 }
 

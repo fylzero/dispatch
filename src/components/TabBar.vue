@@ -1,31 +1,45 @@
 <script setup lang="ts">
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import LayoutMenu from "./LayoutMenu.vue";
+import Modal from "./Modal.vue";
 import NameLabel from "./NameLabel.vue";
 import { useUpdater } from "../composables/useUpdater";
-import { colorRgb } from "../colors";
+import { LABEL_COLORS, colorRgb } from "../colors";
 import { openContextMenu } from "../contextMenu";
 import { isMac } from "../platform";
 import {
   type AppTab,
+  type TabGroup,
   CHANGELOG_TAB_ID,
   SETTINGS_TAB_ID,
   activate,
   activeId,
+  closeGroup,
   closeTab,
+  closeTabs,
+  focusTerminalPane,
+  groupById,
+  groupTabs,
   isReorderable,
   moveTab,
   newTerminal,
+  nextGroupColor,
   openChangelog,
   openSettings,
+  removeFromGroup,
+  renameGroup,
   renameTab,
   renamingTab,
+  setGroupColor,
   setTabColor,
   tabName,
   tabs,
+  toggleGroup,
+  ungroup,
+  visibleTabs,
 } from "../tabs";
 
 const { updateReady, availableVersion, showPrompt } = useUpdater();
@@ -50,6 +64,131 @@ async function openGitHub() {
 }
 
 const newTabTitle = isMac ? "New tab (⌘T)" : "New tab (Ctrl+Shift+T)";
+
+/*
+ * What the tab row shows, in order: each group's chip just before its tabs,
+ * and the tabs themselves unless their group is collapsed.
+ */
+type BarItem = { kind: "group"; group: TabGroup; count: number } | { kind: "tab"; tab: AppTab; group?: TabGroup };
+
+const barItems = computed<BarItem[]>(() => {
+  const items: BarItem[] = [];
+  let current: string | undefined;
+  for (const tab of tabs.value) {
+    const group = groupById(tab.group ?? "");
+    if (group && group.id !== current) {
+      items.push({ kind: "group", group, count: tabs.value.filter((item) => item.group === group.id).length });
+    }
+    current = group?.id;
+    if (!group?.collapsed) items.push({ kind: "tab", tab, group });
+  }
+  return items;
+});
+
+/*
+ * Selecting several tabs, to group or close them together: Shift-click picks
+ * every tab from the one showing (or the last one clicked) to the one
+ * clicked, and Command-click (Ctrl-click elsewhere) adds or drops one tab.
+ * A plain click goes back to just the one tab.
+ */
+const selected = ref<string[]>([]);
+let selectionAnchor: string | null = null;
+/** The selection, less any tab that has since closed. */
+const selectedIds = computed(() => selected.value.filter((id) => isReorderable(id)));
+
+function onTabClick(event: MouseEvent, tab: AppTab) {
+  const toggle = isMac ? event.metaKey : event.ctrlKey;
+  if (tab.kind !== "terminal" || (!event.shiftKey && !toggle)) {
+    selected.value = [];
+    selectionAnchor = tab.id;
+    activate(tab.id);
+    return;
+  }
+  const current = selectedIds.value.length ? selectedIds.value : isReorderable(activeId.value) ? [activeId.value] : [];
+  if (event.shiftKey) {
+    const list = visibleTabs.value.filter((item) => item.kind === "terminal").map((item) => item.id);
+    const anchor = selectionAnchor && list.includes(selectionAnchor) ? selectionAnchor : activeId.value;
+    const from = list.indexOf(anchor);
+    const to = list.indexOf(tab.id);
+    selected.value = from === -1 ? [tab.id] : list.slice(Math.min(from, to), Math.max(from, to) + 1);
+    activate(tab.id);
+    return;
+  }
+  if (current.includes(tab.id)) {
+    /* Never drop the last one: the selection is at least the tab showing. */
+    if (current.length > 1) selected.value = current.filter((id) => id !== tab.id);
+    return;
+  }
+  selected.value = [...current, tab.id];
+  selectionAnchor = tab.id;
+  activate(tab.id);
+}
+
+/*
+ * The group dialog: naming (and coloring) a new group before its tabs fold
+ * into it, or renaming one. Enter in the field saves; Escape or Cancel leaves
+ * everything as it was.
+ */
+const MAX_GROUP_NAME = 40;
+const groupDialog = ref<{ mode: "create"; ids: string[] } | { mode: "rename"; id: string } | null>(null);
+const groupDraft = ref("");
+const groupColor = ref(LABEL_COLORS[0].id);
+const groupInput = ref<HTMLInputElement | null>(null);
+
+function openGroupDialog(dialog: NonNullable<typeof groupDialog.value>) {
+  const group = dialog.mode === "rename" ? groupById(dialog.id) : undefined;
+  groupDraft.value = group?.name ?? "";
+  groupColor.value = group?.color ?? nextGroupColor();
+  groupDialog.value = dialog;
+  void nextTick(() => {
+    groupInput.value?.focus();
+    groupInput.value?.select();
+  });
+}
+
+function groupSelection(ids: string[]) {
+  selected.value = [];
+  openGroupDialog({ mode: "create", ids });
+}
+
+function closeGroupDialog() {
+  groupDialog.value = null;
+  focusTerminalPane();
+}
+
+function submitGroupDialog() {
+  const dialog = groupDialog.value;
+  if (!dialog) return;
+  const name = groupDraft.value.trim().slice(0, MAX_GROUP_NAME);
+  if (dialog.mode === "create") {
+    groupTabs(dialog.ids, name, groupColor.value);
+  } else {
+    renameGroup(dialog.id, name);
+    setGroupColor(dialog.id, groupColor.value);
+  }
+  closeGroupDialog();
+}
+
+function onGroupClick(group: TabGroup) {
+  toggleGroup(group.id);
+}
+
+function onGroupContextMenu(event: MouseEvent, group: TabGroup) {
+  openContextMenu(event, [
+    { kind: "item", label: "Rename Group…", action: () => openGroupDialog({ mode: "rename", id: group.id }) },
+    { kind: "colors", label: "Group Color", value: group.color, pick: (color) => color && setGroupColor(group.id, color) },
+    { kind: "separator" },
+    { kind: "item", label: group.collapsed ? "Expand Group" : "Collapse Group", action: () => toggleGroup(group.id) },
+    { kind: "item", label: "Ungroup", action: () => ungroup(group.id) },
+    { kind: "separator" },
+    { kind: "item", label: "Delete Group", danger: true, action: () => closeGroup(group.id) },
+  ]);
+}
+
+function groupLabel(group: TabGroup, count: number) {
+  const tabsText = `${count} tab${count === 1 ? "" : "s"}`;
+  return group.name ? `${group.name} (${tabsText})` : `Unnamed group (${tabsText})`;
+}
 
 const DRAG_THRESHOLD = 5;
 const tabList = ref<HTMLElement | null>(null);
@@ -203,9 +342,31 @@ function onTabContextMenu(event: MouseEvent, tab: AppTab) {
     openContextMenu(event, [{ kind: "item", label: "Close Tab", action: () => closeTab(tab.id) }]);
     return;
   }
+  const several = selectedIds.value;
+  if (several.length > 1 && several.includes(tab.id)) {
+    const ids = [...several];
+    openContextMenu(event, [
+      { kind: "item", label: `Group ${ids.length} Tabs…`, action: () => groupSelection(ids) },
+      { kind: "separator" },
+      {
+        kind: "item",
+        label: `Close ${ids.length} Tabs`,
+        danger: true,
+        action: () => {
+          selected.value = [];
+          closeTabs(ids);
+        },
+      },
+    ]);
+    return;
+  }
+  selected.value = [];
   openContextMenu(event, [
     { kind: "item", label: "Rename Tab…", action: () => startRename(tab.id) },
     { kind: "colors", label: "Tab Color", value: tab.color, pick: (color) => setTabColor(tab.id, color) },
+    { kind: "separator" },
+    { kind: "item", label: "Add Tab to New Group…", action: () => groupSelection([tab.id]) },
+    ...(tab.group ? [{ kind: "item" as const, label: "Remove from Group", action: () => removeFromGroup(tab.id) }] : []),
     { kind: "separator" },
     { kind: "item", label: "Close Tab", danger: true, action: () => closeTab(tab.id) },
   ]);
@@ -252,13 +413,38 @@ onBeforeUnmount(() => {
       @wheel="onTabListWheel"
       @scroll.passive="updateOverflow"
     >
+      <template v-for="item in barItems" :key="item.kind === 'group' ? item.group.id : item.tab.id">
       <div
-        v-for="tab in tabs"
+        v-if="item.kind === 'group'"
+        class="tab-group"
+        :class="{ collapsed: item.group.collapsed, unnamed: !item.group.name }"
+        :style="{ '--group-rgb': colorRgb(item.group.color) }"
+        role="button"
+        :aria-expanded="!item.group.collapsed"
+        :aria-label="groupLabel(item.group, item.count)"
+        :title="`${groupLabel(item.group, item.count)}. Click to ${item.group.collapsed ? 'show' : 'hide'} its tabs.`"
+        @click="onGroupClick(item.group)"
+        @contextmenu="onGroupContextMenu($event, item.group)"
+      >
+        <span v-if="item.group.name" class="tab-group-name"><NameLabel :text="item.group.name" /></span>
+        <span v-if="item.group.collapsed" class="tab-group-count">{{ item.count }}</span>
+      </div>
+      <template v-else>
+      <div
+        v-for="tab in [item.tab]"
         :key="tab.id"
         class="tab"
-        :class="{ active: activeId === tab.id, dragging: draggingId === tab.id, colored: tab.color, renaming: renamingTab === tab.id }"
+        :class="{
+          active: activeId === tab.id,
+          dragging: draggingId === tab.id,
+          colored: tab.color,
+          renaming: renamingTab === tab.id,
+          selected: selectedIds.length > 1 && selectedIds.includes(tab.id),
+          grouped: item.group,
+        }"
         :style="[
           tab.color ? { '--tab-rgb': colorRgb(tab.color) } : {},
+          item.group ? { '--group-rgb': colorRgb(item.group.color) } : {},
           renamingTab === tab.id && renameWidth
             ? { width: `${renameWidth}px`, minWidth: `${renameWidth}px`, maxWidth: `${renameWidth}px` }
             : {},
@@ -267,7 +453,7 @@ onBeforeUnmount(() => {
         :title="tab.title"
         role="tab"
         :aria-selected="activeId === tab.id"
-        @click="activate(tab.id)"
+        @click="onTabClick($event, tab)"
         @auxclick="onAuxClick($event, tab.id)"
         @pointerdown="startReorder($event, tab.id)"
         @dblclick="startRename(tab.id)"
@@ -310,6 +496,8 @@ onBeforeUnmount(() => {
           </svg>
         </button>
       </div>
+      </template>
+      </template>
       <button class="tab-new" type="button" :title="newTabTitle" aria-label="New tab" @click="newTerminal()">
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M12 5v14" />
@@ -371,5 +559,49 @@ onBeforeUnmount(() => {
         </svg>
       </button>
     </div>
+    <Modal
+      v-if="groupDialog"
+      :title="groupDialog.mode === 'create' ? `Group ${groupDialog.ids.length} tab${groupDialog.ids.length === 1 ? '' : 's'}` : 'Rename group'"
+      @close="closeGroupDialog"
+    >
+      <form class="group-dialog-form" @submit.prevent="submitGroupDialog">
+        <label class="modal-label">
+          <span>Group name</span>
+          <input
+            ref="groupInput"
+            v-model="groupDraft"
+            type="text"
+            :maxlength="MAX_GROUP_NAME"
+            spellcheck="false"
+            autocomplete="off"
+            placeholder="e.g. API"
+          />
+        </label>
+        <div class="modal-label">
+          <span>Color</span>
+          <div class="context-swatches group-dialog-swatches" role="radiogroup" aria-label="Group color">
+            <button
+              v-for="color in LABEL_COLORS"
+              :key="color.id"
+              class="context-swatch"
+              :class="{ selected: groupColor === color.id }"
+              :style="{ '--swatch-rgb': color.rgb }"
+              type="button"
+              role="radio"
+              :aria-checked="groupColor === color.id"
+              :title="color.label"
+              :aria-label="color.label"
+              @click="groupColor = color.id"
+            />
+          </div>
+        </div>
+      </form>
+      <template #actions>
+        <button class="ghost" type="button" @click="closeGroupDialog">Cancel</button>
+        <button class="primary" type="button" @click="submitGroupDialog">
+          {{ groupDialog.mode === "create" ? "Create Group" : "Save" }}
+        </button>
+      </template>
+    </Modal>
   </div>
 </template>
