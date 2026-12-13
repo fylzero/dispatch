@@ -6,6 +6,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.6.1",
+    date: "December 12, 2026",
+    notes: [
+      "Hiding Dispatch after switching to it with Command-Tab from another desktop Space or fullscreen app keeps you on the current desktop instead of hopping back to the previous one, and toggling Dispatch open still brings it to whichever desktop you're on.",
+    ],
+  },
+  {
     version: "1.6.0",
     date: "December 4, 2026",
     notes: [
