@@ -303,7 +303,11 @@ pub fn resize_terminal(
 }
 
 #[tauri::command]
-pub fn close_terminal(app: AppHandle, state: State<TerminalState>, id: String) -> Result<(), String> {
+pub fn close_terminal(
+    app: AppHandle,
+    state: State<TerminalState>,
+    id: String,
+) -> Result<(), String> {
     lock_sessions(&state)?.remove(&id);
     crate::git::remove_session(&app, &id);
     Ok(())

@@ -169,7 +169,14 @@ fn handle_msg(
                     return;
                 }
             }
-            detach_session(&session_id, watcher, session_roots, repos, git_dir_roots, pending);
+            detach_session(
+                &session_id,
+                watcher,
+                session_roots,
+                repos,
+                git_dir_roots,
+                pending,
+            );
             if let Some((root, git_dir)) = resolved {
                 session_roots.insert(session_id.clone(), root.clone());
                 let entry = repos.entry(root.clone()).or_insert_with(|| RepoEntry {
@@ -189,7 +196,14 @@ fn handle_msg(
             }
         }
         Msg::RemoveSession { session_id } => {
-            detach_session(&session_id, watcher, session_roots, repos, git_dir_roots, pending);
+            detach_session(
+                &session_id,
+                watcher,
+                session_roots,
+                repos,
+                git_dir_roots,
+                pending,
+            );
         }
         Msg::RefreshSession { session_id } => {
             if let Some(root) = session_roots.get(&session_id) {
@@ -356,9 +370,14 @@ fn parse_gitdir_file(dot_git: &Path, worktree_root: &Path) -> Option<PathBuf> {
 
 fn read_git_status(worktree_root: &Path) -> Option<GitStatus> {
     let mut cmd = Command::new("git");
-    cmd.args(["--no-optional-locks", "status", "--porcelain=v2", "--branch"])
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .current_dir(worktree_root);
+    cmd.args([
+        "--no-optional-locks",
+        "status",
+        "--porcelain=v2",
+        "--branch",
+    ])
+    .env("GIT_OPTIONAL_LOCKS", "0")
+    .current_dir(worktree_root);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
