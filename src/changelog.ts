@@ -6,9 +6,10 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
-    version: "1.6.1",
+    version: "1.7.0",
     date: "December 12, 2026",
     notes: [
+      "The prompt's git branch and changed-file count stay in sync across panes open to the same repo, and update when you switch branches or change files in another app. Idle prompts redraw in place without clearing anything you've typed.",
       "Hiding Dispatch after switching to it with Command-Tab from another desktop Space or fullscreen app keeps you on the current desktop instead of hopping back to the previous one, and toggling Dispatch open still brings it to whichever desktop you're on.",
     ],
   },

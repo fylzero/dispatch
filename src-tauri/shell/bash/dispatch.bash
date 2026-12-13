@@ -52,17 +52,7 @@ __dispatch_keep() {
   return "$__dispatch_code"
 }
 
-__dispatch_prompt() {
-  printf '\e]6973;done;%s\a' "$__dispatch_code"
-  # The folder, and PATH when it changes, for Dispatch's suggestions. Git Bash
-  # on Windows reports the Windows path, which is what Dispatch can read.
-  local here=$PWD
-  case $OSTYPE in msys* | cygwin*) here=$(pwd -W 2>/dev/null || printf '%s' "$PWD") ;; esac
-  printf '\e]6973;cwd;%s\a' "$here"
-  if [ "$PATH" != "$__dispatch_path" ]; then
-    __dispatch_path=$PATH
-    printf '\e]6973;path;%s\a' "$PATH"
-  fi
+__dispatch_build_prompt() {
   local dir=$PWD node_root="" git_root="" ver="" branch="" changes=""
   while true; do
     if [ -z "$node_root" ] && { [ -e "$dir/package.json" ] || [ -e "$dir/.nvmrc" ] || [ -e "$dir/.node-version" ]; }; then
@@ -123,6 +113,20 @@ __dispatch_prompt() {
   PS1=$p
 }
 
+__dispatch_prompt() {
+  printf '\e]6973;done;%s\a' "$__dispatch_code"
+  # The folder, and PATH when it changes, for Dispatch's suggestions. Git Bash
+  # on Windows reports the Windows path, which is what Dispatch can read.
+  local here=$PWD
+  case $OSTYPE in msys* | cygwin*) here=$(pwd -W 2>/dev/null || printf '%s' "$PWD") ;; esac
+  printf '\e]6973;cwd;%s\a' "$here"
+  if [ "$PATH" != "$__dispatch_path" ]; then
+    __dispatch_path=$PATH
+    printf '\e]6973;path;%s\a' "$PATH"
+  fi
+  __dispatch_build_prompt
+}
+
 # Last in line, so the user's own PROMPT_COMMAND can't put its prompt back over this one.
 # The exit code is read first, before anything else can change it.
 if [ -n "$PROMPT_COMMAND" ]; then
@@ -141,7 +145,8 @@ if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${
   # Readline's words already end at punctuation.
   bind '"\e[1;3D": backward-word'
   bind '"\e[1;3C": forward-word'
-  __dispatch_newline_mark=";newline"
+  bind -x '"\e[6973~": __dispatch_build_prompt'
+  __dispatch_newline_mark=";newline;refresh"
 fi
 # Pasted text looks like typed text, as in a text field, rather than standing
 # out (readline 8.1 and later highlight it; older ones don't know the setting).

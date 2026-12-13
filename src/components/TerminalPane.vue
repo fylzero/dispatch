@@ -9,6 +9,7 @@ import { homeDir } from "@tauri-apps/api/path";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import * as api from "../api";
 import { fontFaceName, resolveFontStack } from "../fonts";
+import { registerGitSync, type GitStatusUpdate } from "../gitSync";
 import { CHIP_ICONS } from "../promptChips";
 import { isMac, isWindows } from "../platform";
 import { settings } from "../settings";
@@ -235,6 +236,7 @@ let blocks: Block[] = [];
  */
 const SHIFT_ENTER = "\x1b[13;2u";
 const CLEAR_INPUT = "\x1b[127;9u";
+const REFRESH_PROMPT = "\x1b[6973~";
 /*
  * Option+Left/Right move by word. The Dispatch prompt binds xterm's own
  * sequences for them (words end at punctuation); anywhere else the pane sends
@@ -243,6 +245,10 @@ const CLEAR_INPUT = "\x1b[127;9u";
 const WORD_LEFT = { prompt: "\x1b[1;3D", other: "\x1bb" };
 const WORD_RIGHT = { prompt: "\x1b[1;3C", other: "\x1bf" };
 let promptBindsKeys = false;
+let promptCanRefresh = false;
+let currentCwd = "";
+let pendingGitStatus: GitStatusUpdate | null = null;
+let unregisterGitSync: (() => void) | undefined;
 let inputStart: { marker: IMarker; x: number } | null = null;
 
 /**
@@ -644,12 +650,21 @@ function renderBlock(block: Block, el: HTMLElement) {
   el.classList.toggle("gap", lineIsBlank(block.marker.line - 1));
 }
 
+function clearChipsOnLine(line: number) {
+  chips = chips.filter((chip) => {
+    const drop = chip.marker.isDisposed || chip.marker.line === line;
+    if (drop) chip.marker.dispose();
+    return !drop;
+  });
+}
+
 function addBlock() {
   if (!term) return;
   const marker = term.registerMarker(0);
-  /* A prompt redrawn in place (resizing, Ctrl+L) is still the same block. */
+  /* A prompt redrawn in place (resizing, Ctrl+L, git refresh) is still the same block. */
   const same = blocks.find((block) => block.marker.line === marker.line);
   if (same) {
+    clearChipsOnLine(marker.line);
     marker.dispose();
     return;
   }
@@ -951,22 +966,66 @@ function onEraseDisplay(params: (number | number[])[]) {
   return false;
 }
 
+/** The branch and changed-file count currently drawn on the active prompt's chips. */
+function displayedGitStatus(): GitStatusUpdate {
+  const line = blocks[blocks.length - 1]?.marker.line ?? -1;
+  if (line < 0) return { branch: "", changes: null };
+  let branch = "";
+  let changes: number | null = null;
+  for (const chip of chips) {
+    if (chip.marker.isDisposed || chip.marker.line !== line) continue;
+    if (chip.kind === "branch") {
+      branch = chip.text.trim();
+    } else if (chip.kind === "changes") {
+      const match = chip.text.match(/\d+/);
+      changes = match ? Number(match[0]) : null;
+    }
+  }
+  return { branch, changes };
+}
+
+/**
+ * Redraws the prompt in place when the repo's git status changed since it was
+ * last drawn. Skips panes that aren't idle at a refreshable prompt, are hidden,
+ * or have an active selection (retried once visible/cleared).
+ */
+function maybeRefreshGitPrompt(next?: GitStatusUpdate) {
+  const target = next ?? pendingGitStatus;
+  if (!target || !sessionId || !promptCanRefresh) return;
+  const shown = displayedGitStatus();
+  if (shown.branch === target.branch && shown.changes === target.changes) {
+    pendingGitStatus = null;
+    return;
+  }
+  if (!atInput() || inputSelection || promptDrag || outputDrag || !host.value?.clientHeight) {
+    pendingGitStatus = target;
+    return;
+  }
+  pendingGitStatus = null;
+  send(REFRESH_PROMPT);
+}
+
 function onPromptMark(data: string) {
   const buffer = term?.buffer.active;
   if (!term || !buffer || buffer.type !== "normal") return true;
   /* The folder and PATH can hold semicolons, so they are read whole. */
   if (data.startsWith("cwd;")) {
-    suggestions?.setCwd(data.slice(4));
+    const cwd = data.slice(4);
+    currentCwd = cwd;
+    suggestions?.setCwd(cwd);
+    if (sessionId) void api.watchGitCwd(sessionId, cwd).catch(() => undefined);
     return true;
   }
   if (data.startsWith("path;")) {
     suggestions?.setPath(data.slice(5));
     return true;
   }
-  const [mark, kind] = data.split(";");
+  const parts = data.split(";");
+  const [mark, kind] = parts;
   const current = blocks[blocks.length - 1];
   if (mark === "prompt") {
-    promptBindsKeys = kind === "newline";
+    promptBindsKeys = parts.includes("newline");
+    promptCanRefresh = parts.includes("refresh");
     addBlock();
   } else if (mark === "input") {
     setInputStart(buffer.cursorX);
@@ -976,11 +1035,14 @@ function onPromptMark(data: string) {
     suggestions?.start(buffer.cursorX);
   } else if (mark === "exec") {
     promptBindsKeys = false;
+    promptCanRefresh = false;
+    pendingGitStatus = null;
     forgetInput();
     suggestions?.stop();
     if (current) startSnapshot(current);
   } else if (mark === "done") {
     if (current) finishSnapshot(current, kind ?? "");
+    if (sessionId) void api.refreshGitRepo(sessionId).catch(() => undefined);
   } else if (mark === "chip" && kind in CHIP_ICONS) {
     chipStart?.marker.dispose();
     chipStart = { kind, marker: term.registerMarker(0), x: buffer.cursorX };
@@ -1065,6 +1127,7 @@ function onHostResize() {
     syncSize();
     /* Shown again at the same size: fit changes nothing, so re-pin here. */
     schedulePin();
+    maybeRefreshGitPrompt();
     return;
   }
   cancelAnimationFrame(pinFrame);
@@ -1092,6 +1155,8 @@ async function preloadFont() {
 }
 
 function onExit() {
+  unregisterGitSync?.();
+  unregisterGitSync = undefined;
   sessionId = "";
   if (Date.now() - startedAt < EARLY_EXIT_MS) {
     term?.writeln("\r\n\x1b[2m[Process exited]\x1b[0m");
@@ -1115,6 +1180,8 @@ async function start() {
       onData: (bytes) => term?.write(bytes),
       onExit,
     });
+    unregisterGitSync = registerGitSync(sessionId, (status) => maybeRefreshGitPrompt(status));
+    if (currentCwd) void api.watchGitCwd(sessionId, currentCwd).catch(() => undefined);
   } catch (err) {
     term?.writeln(`\x1b[31m${api.errorMessage(err)}\x1b[0m`);
   }
@@ -1307,6 +1374,7 @@ onMounted(async () => {
   term.onSelectionChange(() => {
     if (!selectingInput) inputSelection = selectionOnInput();
     syncCursorVisibility();
+    if (!inputSelection) maybeRefreshGitPrompt();
   });
   term.parser.registerCsiHandler({ final: "J" }, onEraseDisplay);
   suggestions = createSuggestions(term, () => sessionId || undefined, send);
@@ -1369,8 +1437,12 @@ onUnmounted(() => {
   window.removeEventListener("mouseup", onWindowMouseUp, true);
   host.value?.removeEventListener("cut", onCut, true);
   host.value?.removeEventListener("paste", onPaste, true);
+  unregisterGitSync?.();
+  unregisterGitSync = undefined;
   if (sessionId) void api.closeTerminal(sessionId).catch(() => undefined);
   sessionId = "";
+  currentCwd = "";
+  pendingGitStatus = null;
   chips = [];
   chipStart = null;
   blocks = [];
@@ -1378,6 +1450,7 @@ onUnmounted(() => {
   cancelAnimationFrame(clockFrame);
   clockFrame = 0;
   promptBindsKeys = false;
+  promptCanRefresh = false;
   forgetInput();
   cancelAnimationFrame(pinFrame);
   pinFrame = 0;

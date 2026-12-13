@@ -7,6 +7,8 @@
 # Shift+Enter, sent as CSI 13;2u, adds a line instead of running the command,
 # CSI 127;9u clears the whole command (Select All, then Backspace), and
 # Option+Left/Right (CSI 1;3D and 1;3C) move by word, stopping at punctuation.
+# "refresh" on the prompt mark tells Dispatch that CSI 6973~ redraws the prompt
+# in place (used to keep git chips in sync across panes and external changes).
 # "input" marks where the command starts, after the chips. "cwd;<folder>" and
 # "path;<PATH>" tell Dispatch where to look for what it suggests as you type.
 
@@ -53,6 +55,15 @@ bindkey -M viins $'\e[1;3D' __dispatch_word_left
 bindkey -M emacs $'\e[1;3C' __dispatch_word_right
 bindkey -M viins $'\e[1;3C' __dispatch_word_right
 
+__dispatch_refresh() {
+  __dispatch_build_prompt
+  zle reset-prompt
+}
+zle -N __dispatch_refresh
+bindkey -M emacs $'\e[6973~' __dispatch_refresh
+bindkey -M viins $'\e[6973~' __dispatch_refresh
+bindkey -M vicmd $'\e[6973~' __dispatch_refresh
+
 # Pasted text looks like typed text, as in a text field, rather than standing out.
 zle_highlight=(${zle_highlight:#paste:*} paste:none)
 
@@ -62,18 +73,7 @@ __dispatch_preexec() {
   print -n $'\e]6973;exec\a\n'
 }
 
-__dispatch_prompt() {
-  local -i code=$?
-  if (( __dispatch_ran )); then
-    __dispatch_ran=0
-    print -n $'\e]6973;done;'"$code"$'\a'
-  fi
-  # The folder, and PATH when it changes, for Dispatch's suggestions.
-  print -rn -- $'\e]6973;cwd;'"$PWD"$'\a'
-  if [[ $PATH != $__dispatch_path ]]; then
-    __dispatch_path=$PATH
-    print -rn -- $'\e]6973;path;'"$PATH"$'\a'
-  fi
+__dispatch_build_prompt() {
   local dir=$PWD node_root="" git_root="" ver="" branch="" changes=""
   while true; do
     [[ -z $node_root && ( -e $dir/package.json || -e $dir/.nvmrc || -e $dir/.node-version ) ]] && node_root=$dir
@@ -117,7 +117,7 @@ __dispatch_prompt() {
   local e=$'\e' b=$'\a' p=""
   local end="%{${e}]6973;end${b}%}"
   # A blank line first: Dispatch draws the block's border through the middle of it.
-  p=$'\n'"%{${e}]6973;prompt;newline${b}%}"
+  p=$'\n'"%{${e}]6973;prompt;newline;refresh${b}%}"
   # A chip is one cell of padding, two for the icon, the text, and one more cell of padding.
   [[ -n $ver ]] && p+="%{${e}]6973;chip;node${b}%}   %F{green}\${__dispatch_ver}%f ${end} "
   p+="%{${e}]6973;chip;cwd${b}%}   %~ ${end} "
@@ -133,6 +133,21 @@ __dispatch_prompt() {
   setopt prompt_subst
   PROMPT=$p
   RPROMPT=""
+}
+
+__dispatch_prompt() {
+  local -i code=$?
+  if (( __dispatch_ran )); then
+    __dispatch_ran=0
+    print -n $'\e]6973;done;'"$code"$'\a'
+  fi
+  # The folder, and PATH when it changes, for Dispatch's suggestions.
+  print -rn -- $'\e]6973;cwd;'"$PWD"$'\a'
+  if [[ $PATH != $__dispatch_path ]]; then
+    __dispatch_path=$PATH
+    print -rn -- $'\e]6973;path;'"$PATH"$'\a'
+  fi
+  __dispatch_build_prompt
 }
 
 # Last in line, so a theme's own precmd can't put its prompt back over this one.

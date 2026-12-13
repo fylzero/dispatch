@@ -66,3 +66,14 @@ export const terminalCwd = (id: string) => invoke<string | null>("terminal_cwd",
 export const suggestCompletion = (id: string, line: string, cwd: string | null, path: string | null) =>
   invoke<string | null>("suggest_completion", { id, line, cwd, path });
 export const closeTerminal = (id: string) => invoke<void>("close_terminal", { id });
+
+export interface GitStatusEvent {
+  sessions: string[];
+  branch: string;
+  changes: number | null;
+}
+
+/** Tells Dispatch which folder a terminal is in so it can watch its git repo. */
+export const watchGitCwd = (id: string, cwd: string) => invoke<void>("watch_git_cwd", { id, cwd });
+/** Re-checks the git repo of `id` so sibling panes pick up working-tree changes. */
+export const refreshGitRepo = (id: string) => invoke<void>("refresh_git_repo", { id });

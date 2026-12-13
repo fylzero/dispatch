@@ -246,6 +246,7 @@ pub fn open_terminal(
 
     let session_id = id.clone();
     let sessions = state.sessions.clone();
+    let app_handle = app.clone();
     thread::spawn(move || {
         let mut buf = [0u8; 16 * 1024];
         loop {
@@ -261,6 +262,7 @@ pub fn open_terminal(
         if let Ok(mut map) = sessions.lock() {
             map.remove(&session_id);
         }
+        crate::git::remove_session(&app_handle, &session_id);
         let _ = on_exit.send(());
     });
 
@@ -301,25 +303,30 @@ pub fn resize_terminal(
 }
 
 #[tauri::command]
-pub fn close_terminal(state: State<TerminalState>, id: String) -> Result<(), String> {
+pub fn close_terminal(app: AppHandle, state: State<TerminalState>, id: String) -> Result<(), String> {
     lock_sessions(&state)?.remove(&id);
+    crate::git::remove_session(&app, &id);
     Ok(())
 }
 
 /// Ends the shells of a window that has closed. Dropping a session kills its shell.
 pub fn close_window_terminals(app: &AppHandle, window: &str) {
     let state = app.state::<TerminalState>();
-    let closed: Vec<TerminalSession> = match lock_sessions(&state) {
+    let (ids, closed): (Vec<String>, Vec<TerminalSession>) = match lock_sessions(&state) {
         Ok(mut sessions) => {
             let ids: Vec<String> = sessions
                 .iter()
                 .filter(|(_, session)| session.window == window)
                 .map(|(id, _)| id.clone())
                 .collect();
-            ids.iter().filter_map(|id| sessions.remove(id)).collect()
+            let closed = ids.iter().filter_map(|id| sessions.remove(id)).collect();
+            (ids, closed)
         }
         Err(_) => return,
     };
+    for id in &ids {
+        crate::git::remove_session(app, id);
+    }
     /* Killed outside the lock. */
     drop(closed);
 }

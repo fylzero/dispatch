@@ -1,6 +1,6 @@
 [package]
 name = "dispatch"
-version = "1.6.1"
+version = "1.7.0"
 description = "A simple, lightweight terminal"
 authors = ["RazorKode LLC"]
 license = "MIT"
@@ -27,6 +27,7 @@ tauri-plugin-window-state = "2"
 uuid = { version = "1", features = ["v4"] }
 portable-pty = "0.8"
 tauri-plugin-dialog = "2"
+notify = "8"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
