@@ -64,6 +64,26 @@ bindkey -M emacs $'\e[6973~' __dispatch_refresh
 bindkey -M viins $'\e[6973~' __dispatch_refresh
 bindkey -M vicmd $'\e[6973~' __dispatch_refresh
 
+# Enter on a blank top-level prompt refreshes the chips in place instead of
+# stacking empty blocks; PS2 continuations, vared, and select keep normal Enter.
+if (( $+widgets[accept-line] )) && [[ ${widgets[accept-line]} != builtin && ${widgets[accept-line]} != user:__dispatch_accept_line ]]; then
+  zle -A accept-line __dispatch_orig_accept_line
+fi
+__dispatch_accept_line() {
+  if [[ $CONTEXT == start && -z $PREBUFFER && -z ${BUFFER//[[:space:]]/} ]]; then
+    BUFFER=""
+    CURSOR=0
+    __dispatch_refresh
+    return
+  fi
+  if (( $+widgets[__dispatch_orig_accept_line] )); then
+    zle __dispatch_orig_accept_line
+  else
+    zle .accept-line
+  fi
+}
+zle -N accept-line __dispatch_accept_line
+
 # Pasted text looks like typed text, as in a text field, rather than standing out.
 zle_highlight=(${zle_highlight:#paste:*} paste:none)
 

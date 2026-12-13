@@ -46,6 +46,8 @@ __dispatch_path=""
 __dispatch_inline=${DISPATCH_PROMPT_INLINE:-0}
 unset DISPATCH_PROMPT_INLINE
 __dispatch_newline_mark=""
+__dispatch_empty=""
+__dispatch_at_ps1=0
 
 # Hands the last command's exit code back, so PROMPT_COMMAND still sees it after Dispatch reads it.
 __dispatch_keep() {
@@ -114,6 +116,7 @@ __dispatch_build_prompt() {
 }
 
 __dispatch_prompt() {
+  __dispatch_at_ps1=1
   printf '\e]6973;done;%s\a' "$__dispatch_code"
   # The folder, and PATH when it changes, for Dispatch's suggestions. Git Bash
   # on Windows reports the Windows path, which is what Dispatch can read.
@@ -136,8 +139,10 @@ else
 fi
 # PS0 prints as each command starts; bash before 4.4 has no PS0, so its blocks have no run time.
 if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${BASH_VERSINFO[1]}" -ge 4 ]; }; then
+  # Clear __dispatch_at_ps1 once a command runs or bash enters PS2, without printing anything.
   # A blank line after the command: Dispatch draws the bottom of its card through it.
-  PS0="${PS0}"$'\e]6973;exec\a\n'
+  PS0="${PS0}"'${__dispatch_empty:0:(__dispatch_at_ps1=0)}'$'\e]6973;exec\a\n'
+  PS2='${__dispatch_empty:0:(__dispatch_at_ps1=0)}'"${PS2}"
   # Readline can't show a newline inside the line it edits (it prints ^J), so
   # Shift+Enter continues the command on the next line with a trailing backslash.
   bind '"\e[13;2u": "\C-e \\\C-m"'
@@ -146,6 +151,20 @@ if [ "${BASH_VERSINFO[0]}" -gt 4 ] || { [ "${BASH_VERSINFO[0]}" -eq 4 ] && [ "${
   bind '"\e[1;3D": backward-word'
   bind '"\e[1;3C": forward-word'
   bind -x '"\e[6973~": __dispatch_build_prompt'
+  # Enter on a blank top-level prompt refreshes the chips in place instead of stacking empty blocks.
+  __dispatch_enter() {
+    if [ "$__dispatch_at_ps1" = 1 ] && [ -z "${READLINE_LINE//[[:space:]]/}" ]; then
+      READLINE_LINE=""
+      READLINE_POINT=0
+      __dispatch_build_prompt
+      bind '"\e[6974~": ""'
+    else
+      bind '"\e[6974~": accept-line'
+    fi
+  }
+  bind -x '"\e[6975~": __dispatch_enter'
+  bind '"\e[6974~": accept-line'
+  bind '"\C-m": "\e[6975~\e[6974~"'
   __dispatch_newline_mark=";newline;refresh"
 fi
 # Pasted text looks like typed text, as in a text field, rather than standing
