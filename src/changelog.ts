@@ -9,6 +9,7 @@ export const CHANGELOG: ChangelogRelease[] = [
     version: "1.7.0",
     date: "December 12, 2026",
     notes: [
+      "Double-click a pane divider to center it between the two panes on either side, giving them equal space without moving the rest of the tab.",
       "Pressing Enter on a blank Dispatch prompt (or one with only spaces) refreshes the prompt in place instead of stacking empty blocks, in both zsh and bash. Multiline commands, heredocs, interactive prompts, and running programs still receive Enter as usual.",
       "The prompt's git branch and changed-file count stay in sync across panes open to the same repo, and update when you switch branches or change files in another app. Idle prompts redraw in place without clearing anything you've typed.",
       "Hiding Dispatch after switching to it with Command-Tab from another desktop Space or fullscreen app keeps you on the current desktop instead of hopping back to the previous one, and toggling Dispatch open still brings it to whichever desktop you're on.",

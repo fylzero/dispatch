@@ -99,6 +99,20 @@ function startResize(event: PointerEvent, divider: PlacedDivider) {
   stopDrag = onUp;
 }
 
+/**
+ * Centers a divider between the two panes (or groups) on either side of it,
+ * splitting their combined weight evenly without moving anything else.
+ */
+function centerDivider(divider: PlacedDivider) {
+  const children = divider.split.children;
+  const a = children[divider.index];
+  const b = children[divider.index + 1];
+  if (!a || !b) return;
+  const half = (a.weight + b.weight) / 2;
+  a.weight = half;
+  b.weight = half;
+}
+
 /*
  * Dragging a pane's name onto another pane moves it there. Near an edge of
  * the pane under the pointer, that half lights up and dropping puts the pane
@@ -371,6 +385,7 @@ onBeforeUnmount(() => {
       role="separator"
       :aria-orientation="divider.axis === 'x' ? 'vertical' : 'horizontal'"
       @pointerdown="startResize($event, divider)"
+      @dblclick="centerDivider(divider)"
     />
     <div
       v-if="movingPane"
