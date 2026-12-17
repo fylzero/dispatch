@@ -6,6 +6,13 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.7.1",
+    date: "December 16, 2026",
+    notes: [
+      "On macOS, commands and dev apps launched from a Dispatch tab can now request microphone access. Dispatch asks for permission through macOS and appears under System Settings › Privacy & Security › Microphone when a program you run needs the mic.",
+    ],
+  },
+  {
     version: "1.7.0",
     date: "December 12, 2026",
     notes: [
