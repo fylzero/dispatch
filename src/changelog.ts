@@ -6,6 +6,14 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.7.2",
+    date: "December 18, 2026",
+    notes: [
+      "Capped Settings and Change Log to a centered max width (52rem) matching Lockshot and sibling apps.",
+      "Cleaned up the transparent app icon edges, bold dark outlines, smooth wordmark, and unified star bar so the icon renders crisply on light backgrounds.",
+    ],
+  },
+  {
     version: "1.7.1",
     date: "December 16, 2026",
     notes: [
