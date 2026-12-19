@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  <a href="https://dispatch.razorkode.com"><strong>Product Page &amp; Downloads</strong></a> ·
+  <a href="https://dispatch.razorkode.com"><strong>Product Page</strong></a> ·
   <a href="https://github.com/fylzero/dispatch/releases/latest">Latest Releases</a> ·
   <a href="https://buymeacoffee.com/fylzero">Buy Me a Coffee</a>
 </p>
