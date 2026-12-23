@@ -66,14 +66,38 @@ const FORWARDED: &[&str] = &[
     FOCUS_DOWN_ID,
 ];
 
+#[cfg(target_os = "macos")]
+const ABOUT_ICON_PNG: &[u8] = include_bytes!("../../app-icon-macos.png");
+#[cfg(not(target_os = "macos"))]
+const ABOUT_ICON_PNG: &[u8] = include_bytes!("../icons/128x128@2x.png");
+
+const ABOUT_COMMENTS: &str =
+    "Simple, lightweight, open source terminal for macOS, Windows, and Linux.";
+const ABOUT_LICENSE: &str = "MIT License";
+const ABOUT_WEBSITE: &str = "https://dispatch.razorkode.com";
+const ABOUT_WEBSITE_LABEL: &str = "dispatch.razorkode.com";
+const ABOUT_CREDITS: &str =
+    "Simple, lightweight, open source terminal.\nMIT License\ndispatch.razorkode.com";
+
 pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     let pkg_info = app.package_info();
     let config = app.config();
+    let app_name = config
+        .product_name
+        .clone()
+        .unwrap_or_else(|| pkg_info.name.clone());
+    let about_icon = tauri::image::Image::from_bytes(ABOUT_ICON_PNG).ok();
     let about_metadata = AboutMetadata {
-        name: Some(pkg_info.name.clone()),
+        name: Some(app_name.clone()),
         version: Some(pkg_info.version.to_string()),
         copyright: config.bundle.copyright.clone(),
         authors: config.bundle.publisher.clone().map(|p| vec![p]),
+        license: Some(ABOUT_LICENSE.to_string()),
+        comments: Some(ABOUT_COMMENTS.to_string()),
+        website: Some(ABOUT_WEBSITE.to_string()),
+        website_label: Some(ABOUT_WEBSITE_LABEL.to_string()),
+        credits: Some(ABOUT_CREDITS.to_string()),
+        icon: about_icon,
         ..Default::default()
     };
 
@@ -103,7 +127,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
     )?;
     let settings = item(OPEN_SETTINGS_ID, "Settings…", "CmdOrCtrl+,")?;
     #[cfg(target_os = "macos")]
-    let quit = item(QUIT_ID, &format!("Quit {}", pkg_info.name), "Cmd+Q")?;
+    let quit = item(QUIT_ID, &format!("Quit {}", app_name), "Cmd+Q")?;
     let check_updates = MenuItem::with_id(
         app,
         CHECK_FOR_UPDATES_ID,
@@ -125,7 +149,7 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
             #[cfg(target_os = "macos")]
             &Submenu::with_items(
                 app,
-                pkg_info.name.clone(),
+                app_name,
                 true,
                 &[
                     &PredefinedMenuItem::about(app, None, Some(about_metadata.clone()))?,
