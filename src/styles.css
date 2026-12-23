@@ -1350,6 +1350,11 @@ button.tab-new:hover:not(:disabled) {
   display: none !important;
 }
 
+/* xterm sets inline display:block on every decoration render, which overrides [hidden]. */
+.terminal-host .xterm-decoration[hidden] {
+  display: none !important;
+}
+
 /* Chips the Dispatch prompt draws over its own text: Node version, folder, git branch, changes. Also in the font preview. */
 :is(.terminal-host, .font-preview) .prompt-chip {
   pointer-events: none;
@@ -1715,9 +1720,50 @@ button.link-button:hover:not(:disabled) {
 }
 
 .split-divider:hover,
+.split-divider.dragging,
 .split-root.resizing-x .split-divider.col:active,
 .split-root.resizing-y .split-divider.row:active {
   background: var(--accent);
+}
+
+.split-divider.dragging {
+  z-index: 5;
+}
+
+.split-divider.snapped {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* Percentage pill centered on a divider while it is dragged; lights up when locked on a snap point. */
+.split-snap-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  box-shadow: 0 6px 18px var(--shadow);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+  transition:
+    background-color 0.1s ease,
+    border-color 0.1s ease,
+    color 0.1s ease,
+    transform 0.1s ease;
+}
+
+.split-snap-badge.snapped {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+  transform: translate(-50%, -50%) scale(1.06);
 }
 
 /* Keep xterm from grabbing the pointer while a divider is dragged. */
@@ -2155,11 +2201,35 @@ input.pane-rename:focus {
 
 /* Notch: a tab hanging from the pane's top edge, rounded where it meets the terminal. */
 .pane-header.label-notch {
+  position: relative;
   padding: 0;
   border-bottom: 0;
 }
 
+/* Hovering the draggable notch header softly highlights the rest of the strip as a drag handle. */
+.pane-header.label-notch::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: rgb(var(--tint) / 0.055);
+  box-shadow: inset 0 -1px 0 rgb(var(--tint) / 0.08);
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.split-pane.tinted > .pane-header.label-notch::before {
+  background: rgb(var(--pane-rgb) / 0.08);
+  box-shadow: inset 0 -1px 0 rgb(var(--pane-rgb) / 0.18);
+}
+
+.split-root.split:not(.moving-pane):not([class*="resizing-"]) .pane-header.label-notch:not(.renaming):hover::before {
+  opacity: 1;
+}
+
 .pane-header.label-notch .pane-label {
+  position: relative;
+  z-index: 1;
   padding: 0 0.75rem;
   border: 1px solid rgb(var(--tint) / 0.1);
   border-top: 0;

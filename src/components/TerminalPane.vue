@@ -658,15 +658,30 @@ function clearChipsOnLine(line: number) {
   });
 }
 
+function clearChipsFrom(line: number) {
+  chips = chips.filter((chip) => {
+    const drop = chip.marker.isDisposed || chip.marker.line >= line;
+    if (drop) chip.marker.dispose();
+    return !drop;
+  });
+}
+
 function addBlock() {
   if (!term) return;
   const marker = term.registerMarker(0);
   /* A prompt redrawn in place (resizing, Ctrl+L, git refresh) is still the same block. */
   const same = blocks.find((block) => block.marker.line === marker.line);
   if (same) {
-    clearChipsOnLine(marker.line);
+    if (same === blocks[blocks.length - 1] && !same.snapshot) clearChipsFrom(marker.line);
+    else clearChipsOnLine(marker.line);
     marker.dispose();
     return;
+  }
+  /* If a resize moved an un-executed prompt to a new line, drop the orphaned block and its chips. */
+  const previous = blocks[blocks.length - 1];
+  if (previous && !previous.snapshot && lineIsBlank(previous.marker.line)) {
+    clearChipsFrom(previous.marker.line);
+    disposeBlock(previous);
   }
   const decoration = term.registerDecoration({ marker, x: 0, width: 1 });
   if (!decoration) {

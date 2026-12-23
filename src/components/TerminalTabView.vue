@@ -43,6 +43,18 @@ const panes = computed(() =>
 );
 const split = computed(() => placed.value.panes.length > 1);
 const resizing = ref<"x" | "y" | null>(null);
+const resizeIndicator = ref<{ key: string; label: string; snapped: boolean } | null>(null);
+
+/** Canonical split fractions a dragged divider gently locks onto. */
+const SNAP_RATIOS = [0.25, 1 / 3, 0.5, 2 / 3, 0.75] as const;
+/** Distance in pixels within which a dragged divider snaps to a canonical ratio. */
+const SNAP_THRESHOLD_PX = 8;
+
+function formatSplitPct(share: number): string {
+  if (Math.abs(share - 1 / 3) < 1e-4) return "33.3%";
+  if (Math.abs(share - 2 / 3) < 1e-4) return "66.7%";
+  return `${Math.round(share * 100)}%`;
+}
 
 const pct = (value: number) => `${value * 100}%`;
 
@@ -76,17 +88,56 @@ function startResize(event: PointerEvent, divider: PlacedDivider) {
   const start = divider.axis === "x" ? event.clientX : event.clientY;
   const pair = a.weight + b.weight;
   const startA = a.weight;
+  const before = children.slice(0, divider.index).reduce((total, child) => total + child.weight, 0);
+  const snapTargets: number[] = [];
+  for (const ratio of SNAP_RATIOS) {
+    for (const candidate of [ratio * sum - before, ratio * sum, pair - ratio * sum]) {
+      if (candidate < min - 1e-6 || candidate > pair - min + 1e-6) continue;
+      const clamped = Math.min(pair - min, Math.max(min, candidate));
+      if (!snapTargets.some((existing) => Math.abs(existing - clamped) < 1e-5 * sum)) {
+        snapTargets.push(clamped);
+      }
+    }
+  }
   resizing.value = divider.axis;
   dividerDragging.value = true;
 
   const onMove = (move: PointerEvent) => {
     const delta = (((divider.axis === "x" ? move.clientX : move.clientY) - start) / size) * sum;
-    const next = Math.min(pair - min, Math.max(min, startA + delta));
+    const raw = Math.min(pair - min, Math.max(min, startA + delta));
+    let next = raw;
+    let snapped = false;
+    if (!move.altKey) {
+      let bestTarget: number | null = null;
+      let bestDist = SNAP_THRESHOLD_PX;
+      for (const target of snapTargets) {
+        const distPx = (Math.abs(raw - target) / sum) * size;
+        if (distPx <= bestDist) {
+          bestDist = distPx;
+          bestTarget = target;
+        }
+      }
+      if (bestTarget !== null) {
+        next = bestTarget;
+        snapped = true;
+      }
+    }
     a.weight = next;
     b.weight = pair - next;
+    const shareA = next / sum;
+    const shareB = (pair - next) / sum;
+    let label: string;
+    if (children.length === 2 && !snapped) {
+      const aRound = Math.round(shareA * 100);
+      label = `${aRound}% / ${100 - aRound}%`;
+    } else {
+      label = `${formatSplitPct(shareA)} / ${formatSplitPct(shareB)}`;
+    }
+    resizeIndicator.value = { key: divider.key, label, snapped };
   };
   const onUp = () => {
     resizing.value = null;
+    resizeIndicator.value = null;
     dividerDragging.value = false;
     window.removeEventListener("pointermove", onMove);
     window.removeEventListener("pointerup", onUp);
@@ -380,13 +431,28 @@ onBeforeUnmount(() => {
       v-for="divider in placed.dividers"
       :key="divider.key"
       class="split-divider"
-      :class="divider.axis === 'x' ? 'col' : 'row'"
+      :class="[
+        divider.axis === 'x' ? 'col' : 'row',
+        {
+          dragging: resizeIndicator?.key === divider.key,
+          snapped: resizeIndicator?.key === divider.key && resizeIndicator.snapped,
+        },
+      ]"
       :style="dividerStyle(divider)"
       role="separator"
       :aria-orientation="divider.axis === 'x' ? 'vertical' : 'horizontal'"
       @pointerdown="startResize($event, divider)"
       @dblclick="centerDivider(divider)"
-    />
+    >
+      <div
+        v-if="resizeIndicator?.key === divider.key"
+        class="split-snap-badge"
+        :class="{ snapped: resizeIndicator.snapped }"
+        aria-hidden="true"
+      >
+        {{ resizeIndicator.label }}
+      </div>
+    </div>
     <div
       v-if="movingPane"
       class="pane-drop-zone"

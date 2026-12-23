@@ -6,6 +6,15 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.8.0",
+    date: "December 22, 2026",
+    notes: [
+      "Dragging a split-pane divider now shows the panes' percentages and gently snaps to 25%, 33.3%, 50%, 66.7%, and 75% so you can match pane sizes across tabs. Hold Option (Alt on Windows and Linux) while dragging to move freely without snapping.",
+      "In Notch pane name style, hovering a pane's top strip in a split tab softly highlights the rest of the strip to show it can be dragged.",
+      "Fixed ghost prompt chips and divider lines left behind when shrinking a window or pane horizontally caused the prompt to wrap.",
+    ],
+  },
+  {
     version: "1.7.3",
     date: "December 22, 2026",
     notes: [
