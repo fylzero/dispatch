@@ -6,6 +6,14 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.8.1",
+    date: "December 27, 2026",
+    notes: [
+      "Redesigned the macOS app icon to feature the simplified Dispatch glyph over the RazorKode dark teal ambient gradient.",
+      "Updated the About Dispatch dialog to display the simplified icon.",
+    ],
+  },
+  {
     version: "1.8.0",
     date: "December 22, 2026",
     notes: [
