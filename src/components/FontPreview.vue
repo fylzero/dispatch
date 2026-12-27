@@ -41,6 +41,7 @@ const host = ref<HTMLElement | null>(null);
 let term: Terminal | null = null;
 let observer: ResizeObserver | null = null;
 let lastWidth = 0;
+let hidden = false;
 let building = 0;
 
 /* Everything the sample depends on; any change rebuilds it. */
@@ -87,7 +88,7 @@ function sample(chipsOn: boolean, below: boolean) {
 function fitSize(t: Terminal, longest: number) {
   const el = host.value;
   const screen = el?.querySelector<HTMLElement>(".xterm-screen");
-  if (!el || !screen) return;
+  if (!el || !screen || el.clientWidth === 0 || screen.clientHeight === 0) return;
   const cellWidth = screen.clientWidth / t.cols;
   const fits = cellWidth > 0 ? Math.floor(el.clientWidth / cellWidth) : t.cols;
   const cols = Math.max(fits, longest);
@@ -122,7 +123,7 @@ async function build() {
   } catch {
     /* use the fallback stack if the face is not available */
   }
-  if (run !== building || !host.value) return;
+  if (run !== building || !host.value || host.value.clientWidth === 0) return;
 
   const nextShape = `${s.chips}|${s.below}`;
   if (term && shape === nextShape) {
@@ -133,7 +134,10 @@ async function build() {
     t.options.theme = clearTheme(s.theme);
     /* xterm measures the new cell size before its next frame. */
     requestAnimationFrame(() => {
-      if (term === t) fitSize(t, longestLine);
+      if (term !== t) return;
+      fitSize(t, longestLine);
+      t.refresh(0, ROWS - 1);
+      placeHole();
     });
     return;
   }
@@ -160,6 +164,11 @@ async function build() {
   term = t;
   t.open(el);
   fitSize(t, longest);
+  requestAnimationFrame(() => {
+    if (term !== t) return;
+    fitSize(t, longestLine);
+    placeHole();
+  });
 
   t.write(`${ESC}[?25l${lines.join("\r\n")}`, () => {
     if (term !== t) return;
@@ -224,9 +233,25 @@ onMounted(() => {
   }
   observer = new ResizeObserver(([entry]) => {
     const width = Math.round(entry.contentRect.width);
-    if (width === lastWidth) return;
-    const first = lastWidth === 0;
+    if (width === 0) {
+      hidden = true;
+      return;
+    }
+    const wasHidden = hidden;
+    hidden = false;
+    if (!wasHidden && width === lastWidth) return;
+    const first = !wasHidden && lastWidth === 0;
     lastWidth = width;
+    if (wasHidden) {
+      if (term) {
+        fitSize(term, longestLine);
+        term.refresh(0, ROWS - 1);
+        placeHole();
+      } else {
+        void build();
+      }
+      return;
+    }
     if (!first) void build();
   });
   if (host.value) observer.observe(host.value);
