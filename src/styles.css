@@ -39,7 +39,10 @@
   --terminal-rgb: 8 9 12;
   /* How strongly a pane's or tab's color washes over its background. */
   --pane-tint: 0.1;
-  --tab-tint: 0.14;
+  --tab-active-bg: #1e2431;
+  --tab-tint: 0.06;
+  --tab-tint-hover: 0.11;
+  --tab-tint-active: 0.22;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   font-size: 14px;
   line-height: 1.45;
@@ -85,7 +88,10 @@
   --backdrop: rgb(15 23 42 / 0.25);
   --terminal-rgb: 255 255 255;
   --pane-tint: 0.08;
-  --tab-tint: 0.12;
+  --tab-active-bg: #ffffff;
+  --tab-tint: 0.055;
+  --tab-tint-hover: 0.1;
+  --tab-tint-active: 0.18;
 }
 
 * {
@@ -906,9 +912,15 @@ button.tab-tool:active {
   color: var(--muted);
 }
 
-.tab-tool.active {
-  background: var(--bg);
+button.tab-tool:hover:not(:disabled) {
   color: var(--text);
+}
+
+.tab-tool.active,
+button.tab-tool.active:hover:not(:disabled) {
+  background: var(--tab-active-bg);
+  color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .tab-tool.update,
@@ -960,8 +972,9 @@ button.tab-version:hover:not(:disabled) {
 
 .tab-version.active,
 button.tab-version.active:hover:not(:disabled) {
-  background: var(--bg);
+  background: var(--tab-active-bg);
   color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 .tab-version-prefix {
@@ -980,7 +993,7 @@ button.tab-version.active:hover:not(:disabled) {
   max-width: 200px;
   padding: 0.4rem 0.75rem;
   border-right: 1px solid var(--border);
-  color: var(--muted);
+  color: var(--text-faint);
   cursor: pointer;
   user-select: none;
 }
@@ -997,17 +1010,28 @@ button.tab-version.active:hover:not(:disabled) {
   stroke-width: 1.5;
   stroke-linecap: round;
   stroke-linejoin: round;
+  opacity: 0.7;
 }
 
 
 .tab:hover {
   background: var(--bg-hover);
-  color: var(--text);
+  color: var(--text-soft);
 }
 
-.tab.active {
-  background: var(--bg);
+.tab:hover .tab-icon {
+  opacity: 0.9;
+}
+
+.tab.active,
+.tab.active:hover {
+  background: var(--tab-active-bg);
   color: var(--text);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.tab.active .tab-icon {
+  opacity: 1;
 }
 
 .tab-list.reordering,
@@ -1024,6 +1048,10 @@ button.tab-version.active:hover:not(:disabled) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-weight: 500;
+}
+
+.tab.active .tab-title {
   font-weight: 600;
 }
 
@@ -1968,17 +1996,33 @@ button.link-button:hover:not(:disabled) {
 /* Tab and pane colors and names, set from their right-click menus. */
 
 .tab.colored {
-  /* A wash over the tab's own background (hover, active), with a line along its foot. */
+  /* A muted wash on inactive tabs so colors stay recognizable while the active tab stands out. */
   background-image: linear-gradient(rgb(var(--tab-rgb) / var(--tab-tint)), rgb(var(--tab-rgb) / var(--tab-tint)));
-  box-shadow: inset 0 -2px 0 rgb(var(--tab-rgb) / 0.75);
+  box-shadow: inset 0 -2px 0 rgb(var(--tab-rgb) / 0.32);
 }
 
 .tab.colored .tab-icon {
-  color: rgb(var(--tab-rgb));
+  color: rgb(var(--tab-rgb) / 0.65);
 }
 
-.tab.colored.active {
-  box-shadow: inset 0 -2px 0 rgb(var(--tab-rgb));
+.tab.colored:hover {
+  background-image: linear-gradient(rgb(var(--tab-rgb) / var(--tab-tint-hover)), rgb(var(--tab-rgb) / var(--tab-tint-hover)));
+  box-shadow: inset 0 -2px 0 rgb(var(--tab-rgb) / 0.6);
+}
+
+.tab.colored:hover .tab-icon {
+  color: rgb(var(--tab-rgb) / 0.85);
+}
+
+.tab.colored.active,
+.tab.colored.active:hover {
+  background-image: linear-gradient(rgb(var(--tab-rgb) / var(--tab-tint-active)), rgb(var(--tab-rgb) / var(--tab-tint-active)));
+  box-shadow: inset 0 -2px 0 rgb(var(--tab-rgb)), inset 0 1px 0 rgb(var(--tab-rgb) / 0.35);
+}
+
+.tab.colored.active .tab-icon {
+  color: rgb(var(--tab-rgb));
+  opacity: 1;
 }
 
 /*

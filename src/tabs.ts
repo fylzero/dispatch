@@ -44,7 +44,7 @@ export const dividerDragging = ref(false);
 export interface AppTab {
   id: string;
   title: string;
-  kind: "terminal" | "settings" | "changelog";
+  kind: "terminal";
   /** A color id from LABEL_COLORS, set from the tab's right-click menu. */
   color?: string;
   /** True when the title is a name someone typed (the tab's or its pane's), not the shell's title. */
@@ -102,10 +102,10 @@ export const tabGroups = ref<TabGroup[]>([]);
 /** The tab or pane whose name is being edited in place. */
 export const renamingTab = ref<string | null>(null);
 export const renamingPane = ref<string | null>(null);
-const settingsTabOpen = ref(false);
-const changelogTabOpen = ref(false);
 export const settingsSection = ref<SettingsSection>("general");
 export const activeId = ref("");
+/** The terminal tab to return to when leaving Settings or Change Log. */
+let lastTerminalId = "";
 
 const handles = new Map<string, TerminalHandle>();
 /** Where a pane made by a split should start: the folder of the pane it split from. */
@@ -125,8 +125,8 @@ function titleOf(paneId: string) {
   return paneNames.value[paneId] || paneTitles.value[paneId] || "Terminal";
 }
 
-export const tabs = computed<AppTab[]>(() => [
-  ...terminals.value.map((tab) => ({
+export const tabs = computed<AppTab[]>(() =>
+  terminals.value.map((tab) => ({
     id: tab.id,
     title: tab.name || titleOf(tab.activePane),
     kind: "terminal" as const,
@@ -134,17 +134,12 @@ export const tabs = computed<AppTab[]>(() => [
     named: Boolean(tab.name || paneNames.value[tab.activePane]),
     group: tab.group,
   })),
-  ...(settingsTabOpen.value ? [{ id: SETTINGS_TAB_ID, title: "Settings", kind: "settings" as const }] : []),
-  ...(changelogTabOpen.value ? [{ id: CHANGELOG_TAB_ID, title: "Change Log", kind: "changelog" as const }] : []),
-]);
+);
 
 /** Terminal tabs in the order they opened, so reordering tabs never moves their DOM. */
 export const terminalTabs = computed(() =>
   [...terminals.value].sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true })),
 );
-
-export const settingsOpen = computed(() => settingsTabOpen.value);
-export const changelogOpen = computed(() => changelogTabOpen.value);
 
 export function registerTerminal(paneId: string, handle: TerminalHandle) {
   handles.set(paneId, handle);
@@ -200,11 +195,14 @@ export function activeTerminal() {
 
 export function activate(id: string) {
   /* A tab picked while its group is collapsed (a shortcut, the menu) opens the group. */
-  const group = groupOf(terminals.value.find((item) => item.id === id)?.group);
+  const tab = terminals.value.find((item) => item.id === id);
+  const group = groupOf(tab?.group);
   if (group?.collapsed) group.collapsed = false;
   activeId.value = id;
-  const tab = terminals.value.find((item) => item.id === id);
-  if (tab) void nextTick(() => handles.get(tab.activePane)?.focus());
+  if (tab) {
+    lastTerminalId = tab.id;
+    void nextTick(() => handles.get(tab.activePane)?.focus());
+  }
 }
 
 export function focusPane(tabId: string, paneId: string) {
@@ -293,7 +291,51 @@ function buildTab(template?: LayoutTemplateTab): TerminalTab {
 export function newTerminal(template?: LayoutTemplateTab) {
   const tab = buildTab(template);
   terminals.value = [...terminals.value, tab];
+  lastTerminalId = tab.id;
   activeId.value = tab.id;
+}
+
+/** Clones a layout tree with fresh ids, copying each pane's name, color, and working directory. */
+function cloneNode(node: LayoutNode, paneIdMap: Map<string, string>): LayoutNode {
+  if (node.kind === "split") {
+    return {
+      kind: "split",
+      id: newId("split"),
+      axis: node.axis,
+      weight: node.weight,
+      children: node.children.map((child) => cloneNode(child, paneIdMap)),
+    };
+  }
+  const pane = newId("pane");
+  paneIdMap.set(node.id, pane);
+  const name = paneNames.value[node.id];
+  const color = paneColors.value[node.id];
+  if (name) paneNames.value = { ...paneNames.value, [pane]: name };
+  if (color) paneColors.value = { ...paneColors.value, [pane]: color };
+  const from = handles.get(node.id);
+  if (from) startDirs.set(pane, from.cwd().catch(() => null));
+  return { kind: "pane", id: pane, weight: node.weight };
+}
+
+/** Duplicates a terminal tab right next to it, preserving its splits, names, colors, group, and working directories. */
+export function duplicateTab(id: string) {
+  const index = terminals.value.findIndex((tab) => tab.id === id);
+  if (index === -1) return;
+  const source = terminals.value[index];
+  const paneIdMap = new Map<string, string>();
+  const root = cloneNode(toRaw(source.root), paneIdMap);
+  const copy: TerminalTab = {
+    id: `term-${nextTab++}`,
+    root,
+    activePane: paneIdMap.get(source.activePane) ?? firstPane(root),
+    ...(source.name ? { name: source.name } : {}),
+    ...(source.color ? { color: source.color } : {}),
+    ...(source.group ? { group: source.group } : {}),
+  };
+  const next = [...terminals.value];
+  next.splice(index + 1, 0, copy);
+  terminals.value = next;
+  activate(copy.id);
 }
 
 /**
@@ -332,6 +374,7 @@ export function openLayoutTabs(templates: LayoutTemplateTab[], replace: boolean)
   const first = opened.find((tab) => !groupOf(tab.group)?.collapsed);
   if (first) activate(first.id);
   else {
+    lastTerminalId = opened[0].id;
     activeId.value = opened[0].id;
     const group = groupOf(opened[0].group);
     if (group) group.collapsed = false;
@@ -568,15 +611,35 @@ export function focusNeighbor(direction: Direction) {
   handles.get(target)?.focus();
 }
 
+function isUtilityView(id: string) {
+  return id === SETTINGS_TAB_ID || id === CHANGELOG_TAB_ID;
+}
+
+function returnToTerminal() {
+  const target =
+    terminals.value.find((tab) => tab.id === lastTerminalId) ??
+    terminals.value.find((tab) => !groupOf(tab.group)?.collapsed) ??
+    terminals.value[0];
+  if (target) activate(target.id);
+}
+
 export function openSettings(section: SettingsSection = settingsSection.value) {
-  settingsTabOpen.value = true;
   settingsSection.value = section;
   activate(SETTINGS_TAB_ID);
 }
 
+export function toggleSettings() {
+  if (activeId.value === SETTINGS_TAB_ID) returnToTerminal();
+  else openSettings();
+}
+
 export function openChangelog() {
-  changelogTabOpen.value = true;
   activate(CHANGELOG_TAB_ID);
+}
+
+export function toggleChangelog() {
+  if (activeId.value === CHANGELOG_TAB_ID) returnToTerminal();
+  else openChangelog();
 }
 
 export function moveTab(id: string, targetId: string) {
@@ -719,8 +782,13 @@ export function groupById(id: string) {
 /** Steps through the tabs as they are shown, wrapping at either end. */
 export function cycleTab(step: 1 | -1) {
   const list = visibleTabs.value;
-  if (list.length < 2) return;
+  if (!list.length) return;
   const index = list.findIndex((tab) => tab.id === activeId.value);
+  if (index === -1) {
+    activate(step === 1 ? list[0].id : list[list.length - 1].id);
+    return;
+  }
+  if (list.length < 2) return;
   activate(list[(index + step + list.length) % list.length].id);
 }
 
@@ -740,14 +808,10 @@ export function closeTab(id: string) {
   const list = tabs.value;
   const index = list.findIndex((tab) => tab.id === id);
   if (index === -1) return;
-  if (id === SETTINGS_TAB_ID) settingsTabOpen.value = false;
-  else if (id === CHANGELOG_TAB_ID) changelogTabOpen.value = false;
-  else {
-    const closing = terminalTab(id);
-    if (closing) forgetPanes(layout(closing.root).panes.map((pane) => pane.id));
-    terminals.value = terminals.value.filter((tab) => tab.id !== id);
-    pruneGroups();
-  }
+  const closing = terminalTab(id);
+  if (closing) forgetPanes(layout(closing.root).panes.map((pane) => pane.id));
+  terminals.value = terminals.value.filter((tab) => tab.id !== id);
+  pruneGroups();
   if (renamingTab.value === id) renamingTab.value = null;
 
   const remaining = tabs.value;
@@ -775,8 +839,12 @@ export function closeTabs(ids: string[]) {
   for (const id of ids) closeTab(id);
 }
 
-/** ⌘W: the focused pane if the tab is split, otherwise the whole tab. */
+/** ⌘W: leaves Settings/Change Log, closes the focused pane if split, otherwise closes the tab. */
 export function closeActive() {
+  if (isUtilityView(activeId.value)) {
+    returnToTerminal();
+    return;
+  }
   const tab = activeTab();
   const paneCount = tab ? countPanes(tab.root) : 0;
   if (tab && paneCount > 1) closePane(tab.activePane);

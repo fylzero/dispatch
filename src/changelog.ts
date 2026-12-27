@@ -6,6 +6,15 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.9.0",
+    date: "December 27, 2026",
+    notes: [
+      "Added Duplicate Tab to the tab right-click menu, cloning the tab's split layout, names, colors, group, and working directories right next to it.",
+      "Settings and Change Log now open directly from the cog and version buttons in the top-right bar instead of creating separate tabs in the tab bar. Click the active button again or press ⌘W to return to your terminal.",
+      "Increased contrast between the active tab and inactive tabs: unselected tabs and their color tints are more muted while the selected tab stands out clearly in both dark and light themes.",
+    ],
+  },
+  {
     version: "1.8.2",
     date: "December 27, 2026",
     notes: [

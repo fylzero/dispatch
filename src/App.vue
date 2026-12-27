@@ -18,7 +18,6 @@ import {
   activateIndex,
   activeId,
   activeTerminal,
-  changelogOpen,
   closeActive,
   cycleTab,
   dragOver,
@@ -27,7 +26,6 @@ import {
   newTerminal,
   openSettings,
   openStartTabs,
-  settingsOpen,
   splitActive,
   tabs,
   terminalTabs,
@@ -61,7 +59,11 @@ async function checkForUpdatesNow() {
 }
 
 /** The window title follows the active tab, like other terminals. */
-const activeTitle = computed(() => tabs.value.find((tab) => tab.id === activeId.value)?.title ?? "");
+const activeTitle = computed(() => {
+  if (activeId.value === SETTINGS_TAB_ID) return "Settings";
+  if (activeId.value === CHANGELOG_TAB_ID) return "Change Log";
+  return tabs.value.find((tab) => tab.id === activeId.value)?.title ?? "";
+});
 watch(activeTitle, (title) => {
   void getCurrentWindow()
     .setTitle(title ? `${title} — Dispatch` : "Dispatch")
@@ -146,10 +148,10 @@ onUnmounted(() => {
           <TerminalTabView :tab="tab" :visible="activeId === tab.id" />
         </div>
       </template>
-      <div v-if="settingsOpen" v-show="activeId === SETTINGS_TAB_ID" class="main-pane">
+      <div v-if="activeId === SETTINGS_TAB_ID" class="main-pane">
         <SettingsView />
       </div>
-      <div v-if="changelogOpen" v-show="activeId === CHANGELOG_TAB_ID" class="main-pane">
+      <div v-if="activeId === CHANGELOG_TAB_ID" class="main-pane">
         <ChangelogView />
       </div>
     </main>
