@@ -6,6 +6,14 @@ export interface ChangelogRelease {
 
 export const CHANGELOG: ChangelogRelease[] = [
   {
+    version: "1.9.1",
+    date: "December 27, 2026",
+    notes: [
+      "Restored vibrant, clear color washes on selected colored tabs instead of washing them out over the lighter active-tab surface.",
+      "Fixed tab titles shifting width slightly when selecting or deselecting tabs by keeping a consistent font weight.",
+    ],
+  },
+  {
     version: "1.9.0",
     date: "December 27, 2026",
     notes: [
